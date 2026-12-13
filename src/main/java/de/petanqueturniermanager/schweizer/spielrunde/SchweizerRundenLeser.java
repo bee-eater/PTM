@@ -1,7 +1,7 @@
 /*
  * Erstellung 2026 / Michael Massee
  */
-package de.petanqueturniermanager.algorithmen.schweizer;
+package de.petanqueturniermanager.schweizer.spielrunde;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -17,6 +17,9 @@ import org.apache.logging.log4j.Logger;
 import com.sun.star.sheet.XSpreadsheet;
 
 import de.petanqueturniermanager.SheetRunner;
+import de.petanqueturniermanager.algorithmen.schweizer.HerunterlosChronik;
+import de.petanqueturniermanager.algorithmen.schweizer.SchweizerAuswertung;
+import de.petanqueturniermanager.algorithmen.schweizer.SchweizerTeamErgebnis;
 import de.petanqueturniermanager.comp.WorkingSpreadsheet;
 import de.petanqueturniermanager.exception.GenerateException;
 import de.petanqueturniermanager.basesheet.meldeliste.MeldelisteUuidIndex;
@@ -30,7 +33,6 @@ import de.petanqueturniermanager.helper.sheet.rangedata.RowData;
 import de.petanqueturniermanager.model.Team;
 import de.petanqueturniermanager.model.TeamMeldungen;
 import de.petanqueturniermanager.schweizer.meldeliste.SchweizerMeldeListeSheetUpdate;
-import de.petanqueturniermanager.schweizer.spielrunde.SchweizerAbstractSpielrundeSheet;
 
 /**
  * Liest die Spielrunden-Sheets eines Schweizer-basierten Turniersystems (Schweizer System,

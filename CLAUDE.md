@@ -30,7 +30,7 @@ Lauf: `./gradlew spotbugsMain` — Reports: `build/reports/spotbugs/main.{html,x
 **Architekturweite Excludes** (akzeptierte Kategorie-/Klassen-Pauschalen, alle in `exclude.xml` begründet):
 - **`MALICIOUS_CODE`** (komplette Kategorie): Defensive-Copy-Pflicht greift nicht für UNO-Remote-Proxies, geteiltes Domain-Modell und statische Property-Registries.
 - **`CT_CONSTRUCTOR_THROW`** (7 Klassen): Kein Finalizer-Attack-Risiko in plugin-internem Code.
-- **`EQ_COMPARETO_USE_OBJECT_EQUALS`** (`Spieler*Ergebnis`): `compareTo` definiert Sortierung, `equals` bleibt bewusst identity-basiert.
+- **`EQ_COMPARETO_USE_OBJECT_EQUALS`** (`Spieler*Ergebnis`, in `ptm-core/config/spotbugs/exclude.xml`): `compareTo` definiert Sortierung, `equals` bleibt bewusst identity-basiert.
 - **`UG_SYNC_SET_UNSYNC_GET`** + **`SING_SINGLETON_GETTER_NOT_SYNCHRONIZED`**: Felder sind `volatile`, Reads brauchen kein `synchronized`.
 - **`ProtocolHandler.SHARED_CONTEXT`** + **`ProtocolHandler.isEnabled` (`REC_CATCH_EXCEPTION`)**: Beabsichtigter Cross-Instance-State bzw. defensiver Catch-all für Toolbar-Stabilität.
 
@@ -83,9 +83,9 @@ Each tournament system typically has sheet classes for: Meldeliste (entry list),
 
 - **`comp/`** — LibreOffice integration, startup, component lifecycle, `WorkingSpreadsheet`, `OfficeStarter`
 - **`helper/`** — UNO API abstraction layer (SheetHelper, ColorHelper, MessageBox, Lo)
-- **`model/`** — Data classes: Team, Spieler, TeamPaarung, TeamRangliste, SpielErgebnis
+- **`model/`** (in `ptm-core`) — Data classes: Team, Spieler, TeamPaarung, TeamRangliste, SpielErgebnis
 - **`basesheet/`** — Base classes for sheet types (meldeliste, spielrunde, konfiguration)
-- **`algorithmen/`** — Core algorithms, thematisch in Sub-Packages organisiert:
+- **`algorithmen/`** (in `ptm-core`) — Core algorithms, thematisch in Sub-Packages organisiert:
 
   | Sub-Package | Inhalt |
   |---|---|
@@ -100,6 +100,15 @@ Each tournament system typically has sheet classes for: Meldeliste (entry list),
 - **`addin/`** — Generated Java interface (`XGlobal`) from IDL; **`addins/`** contains the implementations (`GlobalImpl`, `AbstractAddInImpl`)
 - **`konfigdialog/`** — Configuration UI dialogs
 - **`sidebar/`** — Sidebar info panels (zeigt Plugin-Version als Label)
+
+### Algorithmen-Kern `ptm-core`
+
+`ptm-core/` ist ein eigenständiger Gradle-Build (per `includeBuild('ptm-core')` eingebunden) mit dem UNO-freien Kern: `algorithmen/**`, `model/**`, `helper/random`, `helper/position` (ohne `FillAutoPosition`), `helper/sheet/rangedata`, `supermelee/ergebnis` (ohne `SpielrundeErgebnisLeser`), `SuperMeleeTeamRechner`, `SpielTagNr`, `SuperMeleeMode`, `Schweizer*Modus`, `AlgorithmenException`, `GenerateException`. Die Paketnamen sind unverändert, dieselben Pakete können also in Kern und Extension liegen. Die OXT packt das Kern-Jar über `runtimeClasspath` mit. Der Kern wird auch von anderen Anwendungen (Web-Version) eingebunden.
+
+**Regeln:**
+- Im Kern **keine** LibreOffice-Abhängigkeit (die UNO-Jars sind dort nicht im Classpath) und keine Abhängigkeit zu Klassen der Extension. Sheet-Leser (z. B. `SchweizerRundenLeser`) gehören in die Extension.
+- **Keine Übersetzung im Kern:** Für Anwender bestimmte Fehler werfen `AlgorithmenException.mitTextSchluessel(schluessel, argumente…)`; die Extension zeigt sie über `AlgorithmenFehlerText.von(fehler)` an. Die Schlüssel stehen in den `messages*.properties` der Extension (`I18nReferenzdateiTest` durchsucht auch `ptm-core/src/main/java`).
+- Tests, SpotBugs und die Coverage-Gates des Kerns (algorithmen/* 99 %, model/* 80 %) liegen in `ptm-core/build.gradle`; `test`, `check` und `spotbugsMain` der Extension führen sie mit aus.
 
 ### Menu Configuration
 
@@ -372,7 +381,7 @@ Beispiel korrekt: `"VLOOKUP(" + nr + ";$'" + SheetNamen.meldeliste() + "'.$A$1:$
   - `@NullMarked` an `package-info.java` setzen, sobald ein (Sub-)Paket NullAway-clean ist; dann gilt dort *non-null by default*.
   - Innerhalb annotierter Pakete nur `@org.jspecify.annotations.Nullable` für Felder/Parameter/Rückgaben, die `null` sein dürfen.
   - Außerhalb annotierter Pakete: keine Annotationen — alter Code bleibt unangetastet, NullAway ignoriert ihn (`AnnotatedPackages` in `build.gradle` ist die Allowlist).
-  - Aktuell annotiert: `de.petanqueturniermanager.helper.random`. Weitere Pakete iterativ.
+  - Aktuell annotiert: `de.petanqueturniermanager.helper.random` (in `ptm-core`), `onlinesync.speicher`, `spielerdb.webview`, `comp.newrelease`, `ptmonline.status`. Weitere Pakete iterativ.
 
 ## Error Handling & Logging
 - **Do not swallow exceptions:** Never write empty `catch` blocks.

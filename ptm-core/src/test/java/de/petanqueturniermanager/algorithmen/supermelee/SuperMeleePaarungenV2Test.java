@@ -18,12 +18,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import de.petanqueturniermanager.exception.AlgorithmenException;
-import de.petanqueturniermanager.helper.i18n.I18n;
 import de.petanqueturniermanager.helper.random.RandomSource;
 import de.petanqueturniermanager.model.MeleeSpielRunde;
 import de.petanqueturniermanager.model.Spieler;
@@ -49,7 +49,6 @@ public class SuperMeleePaarungenV2Test {
 
     @BeforeEach
     public void setup() {
-        I18n.init(null);
         paarungen = new SuperMeleePaarungenV2();
     }
 
@@ -87,17 +86,13 @@ public class SuperMeleePaarungenV2Test {
     @Test
     public void testNeueSpielrundeTripletteMode_7Spieler_wirftException() {
         SpielerMeldungen m = newTestMeldungen(7);
-        assertThatThrownBy(() -> paarungen.neueSpielrundeTripletteMode(1, m, false))
-                .isInstanceOf(AlgorithmenException.class)
-                .hasMessageContaining("7");
+        pruefeTextSchluessel(() -> paarungen.neueSpielrundeTripletteMode(1, m, false), "error.algorithmus.spieleranzahl.triplette", "7");
     }
 
     @Test
     public void testNeueSpielrundeDoubletteMode_7Spieler_wirftException() {
         SpielerMeldungen m = newTestMeldungen(7);
-        assertThatThrownBy(() -> paarungen.neueSpielrundeDoubletteMode(1, m, false))
-                .isInstanceOf(AlgorithmenException.class)
-                .hasMessageContaining("7");
+        pruefeTextSchluessel(() -> paarungen.neueSpielrundeDoubletteMode(1, m, false), "error.algorithmus.spieleranzahl.doublette", "7");
     }
 
     // =========================================================================
@@ -116,9 +111,7 @@ public class SuperMeleePaarungenV2Test {
     @Test
     public void testTripletteMode_nurDoublette_nichtMoeglich_wirftException() {
         SpielerMeldungen m = newTestMeldungen(9);
-        assertThatThrownBy(() -> paarungen.neueSpielrundeTripletteMode(1, m, true))
-                .isInstanceOf(AlgorithmenException.class)
-                .hasMessageContaining("Doublette");
+        pruefeTextSchluessel(() -> paarungen.neueSpielrundeTripletteMode(1, m, true), "error.algorithmus.keine.doublette");
     }
 
     @Test
@@ -133,9 +126,7 @@ public class SuperMeleePaarungenV2Test {
     @Test
     public void testDoubletteMode_nurTriplette_nichtMoeglich_wirftException() {
         SpielerMeldungen m = newTestMeldungen(8);
-        assertThatThrownBy(() -> paarungen.neueSpielrundeDoubletteMode(1, m, true))
-                .isInstanceOf(AlgorithmenException.class)
-                .hasMessageContaining("Triplette");
+        pruefeTextSchluessel(() -> paarungen.neueSpielrundeDoubletteMode(1, m, true), "error.algorithmus.keine.triplette");
     }
 
     // =========================================================================
@@ -552,9 +543,7 @@ public class SuperMeleePaarungenV2Test {
         buildTestRunde(3, testMeldungen, runde3Teams);
 
         // V2 erkennt und meldet die Unlösbarkeit mit aussagekräftiger Exception
-        assertThatThrownBy(() -> paarungen.generiereRundeMitFesteTeamGroese(4, 3, testMeldungen))
-                .isInstanceOf(AlgorithmenException.class)
-                .hasMessageContaining("ausgeschöpft");
+        pruefeTextSchluessel(() -> paarungen.generiereRundeMitFesteTeamGroese(4, 3, testMeldungen), "error.algorithmus.kombinationen.ausgeschoepft", "4");
     }
 
 
@@ -628,9 +617,7 @@ public class SuperMeleePaarungenV2Test {
         for (int i = 1; i <= 4; i++) {
             meldungen.addSpielerWennNichtVorhanden(Spieler.from(i).setSetzPos(1));
         }
-        assertThatThrownBy(() -> paarungen.generiereRundeMitFesteTeamGroese(1, 2, meldungen))
-                .isInstanceOf(AlgorithmenException.class)
-                .hasMessageContaining("ausgeschöpft");
+        pruefeTextSchluessel(() -> paarungen.generiereRundeMitFesteTeamGroese(1, 2, meldungen), "error.algorithmus.kombinationen.ausgeschoepft", "1");
     }
 
     // =========================================================================
@@ -1780,18 +1767,14 @@ public class SuperMeleePaarungenV2Test {
     public void erzeugeZufallsRunde_ungueltigeSpielerzahlDoubletteModus_wirftException() {
         SpielerMeldungen m = newTestMeldungen(7);
 
-        assertThatThrownBy(() -> paarungen.erzeugeZufallsRunde(1, m, true))
-                .isInstanceOf(AlgorithmenException.class)
-                .hasMessageContaining("7");
+        pruefeTextSchluessel(() -> paarungen.erzeugeZufallsRunde(1, m, true), "error.algorithmus.spieleranzahl.doublette", "7");
     }
 
     @Test
     public void erzeugeZufallsRunde_ungueltigeSpielerzahlTriletteModus_wirftException() {
         SpielerMeldungen m = newTestMeldungen(7);
 
-        assertThatThrownBy(() -> paarungen.erzeugeZufallsRunde(1, m, false))
-                .isInstanceOf(AlgorithmenException.class)
-                .hasMessageContaining("7");
+        pruefeTextSchluessel(() -> paarungen.erzeugeZufallsRunde(1, m, false), "error.algorithmus.spieleranzahl.triplette", "7");
     }
 
     /**
@@ -1853,8 +1836,8 @@ public class SuperMeleePaarungenV2Test {
                 throw e.getCause();
             }
         })
-                .isInstanceOf(AlgorithmenException.class)
-                .hasMessageContaining("Knotenlimit");
+                .isInstanceOfSatisfying(AlgorithmenException.class,
+                        fehler -> assertThat(fehler.getTextSchluessel()).contains("error.algorithmus.knotenlimit"));
     }
 
     /**
@@ -1891,5 +1874,12 @@ public class SuperMeleePaarungenV2Test {
                 throw e.getCause();
             }
         }).isInstanceOf(AlgorithmenException.class);
+    }
+
+    private static void pruefeTextSchluessel(ThrowingCallable aufruf, String textSchluessel, Object... argumente) {
+        assertThatThrownBy(aufruf).isInstanceOfSatisfying(AlgorithmenException.class, fehler -> {
+            assertThat(fehler.getTextSchluessel()).contains(textSchluessel);
+            assertThat(fehler.getArgumente()).containsExactly(argumente);
+        });
     }
 }

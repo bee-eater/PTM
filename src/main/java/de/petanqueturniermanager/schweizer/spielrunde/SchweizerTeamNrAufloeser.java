@@ -1,7 +1,7 @@
 /*
  * Erstellung 2026 / Michael Massee
  */
-package de.petanqueturniermanager.algorithmen.schweizer;
+package de.petanqueturniermanager.schweizer.spielrunde;
 
 import java.util.Optional;
 import java.util.function.Supplier;
@@ -13,7 +13,6 @@ import de.petanqueturniermanager.helper.i18n.I18n;
 import de.petanqueturniermanager.helper.sheet.rangedata.CellData;
 import de.petanqueturniermanager.helper.sheet.rangedata.RowData;
 import de.petanqueturniermanager.schweizer.meldeliste.TeamAnzeigeIndex;
-import de.petanqueturniermanager.schweizer.spielrunde.SchweizerAbstractSpielrundeSheet;
 
 /**
  * Ermittelt die aktuelle Teamnummer einer Teamzelle der Spielrunde. Die Werte-Zeile muss ab

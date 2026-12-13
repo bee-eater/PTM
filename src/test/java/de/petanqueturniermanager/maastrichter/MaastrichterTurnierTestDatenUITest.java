@@ -19,7 +19,7 @@ import com.sun.star.table.TableBorder2;
 import com.sun.star.text.XText;
 import com.sun.star.uno.UnoRuntime;
 
-import de.petanqueturniermanager.algorithmen.schweizer.SchweizerRundenLeser;
+import de.petanqueturniermanager.schweizer.spielrunde.SchweizerRundenLeser;
 import de.petanqueturniermanager.basesheet.spielrunde.SpielrundeSpielbahn;
 import de.petanqueturniermanager.BaseCalcUITest;
 import de.petanqueturniermanager.SheetRunner;

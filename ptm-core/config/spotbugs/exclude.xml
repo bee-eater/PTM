@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    SpotBugs Exclude-Filter für ptm-core.
+
+    Übernommen aus config/spotbugs/exclude.xml der Extension, soweit die Einträge Klassen des
+    Kerns betreffen. Neue Einträge nur für begründete False Positives, mit Begründung.
+-->
+<FindBugsFilter>
+
+    <!--
+        MALICIOUS_CODE: Das Domänenmodell (model/*) wird von den Algorithmen bewusst geteilt und
+        verändert (Teams, Spieler, Paarungen). Defensive Kopien würden die Referenz-Semantik
+        brechen, auf der Paarung und Wertung aufbauen. Gleiche Begründung wie in der Extension.
+    -->
+    <Match>
+        <Bug category="MALICIOUS_CODE"/>
+    </Match>
+
+    <!--
+        EQ_COMPARETO_USE_OBJECT_EQUALS: SpielerEndranglisteErgebnis, SpielerSpieltagErgebnis und
+        TripTeteTeamErgebnis überschreiben compareTo() (Rangordnung nach Spielen/Punkten), aber nicht
+        equals(). Beabsichtigt: Zwei Ergebnisse mit gleichen Werten gehören zu verschiedenen Spielern
+        oder Spieltagen und sind nicht "gleich". compareTo() definiert nur die Sortierung.
+    -->
+    <Match>
+        <Or>
+            <Class name="de.petanqueturniermanager.supermelee.ergebnis.SpielerEndranglisteErgebnis"/>
+            <Class name="de.petanqueturniermanager.supermelee.ergebnis.SpielerSpieltagErgebnis"/>
+            <Class name="de.petanqueturniermanager.algorithmen.triptete.TripTeteTeamErgebnis"/>
+        </Or>
+        <Bug pattern="EQ_COMPARETO_USE_OBJECT_EQUALS"/>
+    </Match>
+
+    <!--
+        LOW-confidence-Baseline wie in der Extension: nur Confidence=3 gefiltert, High-/Medium-Findings
+        derselben Pattern brechen weiterhin den Build.
+    -->
+    <Match>
+        <Bug pattern="BC_UNCONFIRMED_CAST_OF_RETURN_VALUE,NM_CONFUSING,NM_FIELD_NAMING_CONVENTION,REC_CATCH_EXCEPTION,THROWS_METHOD_THROWS_CLAUSE_BASIC_EXCEPTION,THROWS_METHOD_THROWS_RUNTIMEEXCEPTION,UI_INHERITANCE_UNSAFE_GETRESOURCE,URF_UNREAD_FIELD,UWF_FIELD_NOT_INITIALIZED_IN_CONSTRUCTOR"/>
+        <Confidence value="3"/>
+    </Match>
+
+</FindBugsFilter>

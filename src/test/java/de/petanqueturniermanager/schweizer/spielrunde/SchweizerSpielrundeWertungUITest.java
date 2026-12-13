@@ -26,7 +26,6 @@ import com.sun.star.sheet.XSpreadsheetDocument;
 import com.sun.star.text.XText;
 
 import de.petanqueturniermanager.BaseCalcUITest;
-import de.petanqueturniermanager.algorithmen.schweizer.SchweizerRundenLeser;
 import de.petanqueturniermanager.algorithmen.schweizer.SchweizerTeamErgebnis;
 import de.petanqueturniermanager.basesheet.spielrunde.AbstractSpielrundeWertungUmschalten;
 import de.petanqueturniermanager.comp.OfficeDocumentHelper;

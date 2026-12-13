@@ -21,6 +21,7 @@ import de.petanqueturniermanager.basesheet.meldeliste.TeamSpaltenBreite;
 import de.petanqueturniermanager.SheetRunner;
 import de.petanqueturniermanager.algorithmen.common.CadrageRechner;
 import de.petanqueturniermanager.algorithmen.common.GruppenAufteilungRechner;
+import de.petanqueturniermanager.algorithmen.common.KoSetzliste;
 import de.petanqueturniermanager.basesheet.meldeliste.Formation;
 import de.petanqueturniermanager.basesheet.meldeliste.MeldeListeHelper;
 import de.petanqueturniermanager.basesheet.meldeliste.MeldelisteUuidIndex;
@@ -389,7 +390,7 @@ public class KoTurnierbaumSheet extends SheetRunner implements ISheet, PtmOnline
 			return 0;
 		}
 		int anzOhneCadrage = new CadrageRechner(teamCount).anzOhneCadrage();
-		int[] setzliste = berechneSetzliste(bracketGroesse);
+		int[] setzliste = KoSetzliste.berechne(bracketGroesse);
 		int level = 1;
 		for (int m = 0; m < setzliste.length / 2; m++) {
 			boolean oben = setzliste[2 * m] > anzOhneCadrage;
@@ -399,24 +400,6 @@ public class KoTurnierbaumSheet extends SheetRunner implements ISheet, PtmOnline
 			}
 		}
 		return level;
-	}
-
-	/**
-	 * Berechnet die Standard-Einzeleliminierung-Setzliste für n Teams (n muss Zweierpotenz sein).<br>
-	 * Für n=8: [1,8,4,5,2,7,3,6] → Matches [1v8, 4v5, 2v7, 3v6]<br>
-	 * Garantiert: Seed 1 und Seed 2 treffen sich erst im Finale.
-	 */
-	static int[] berechneSetzliste(int n) {
-		if (n == 1) {
-			return new int[] { 1 };
-		}
-		int[] prev = berechneSetzliste(n / 2);
-		int[] result = new int[n];
-		for (int i = 0; i < n / 2; i++) {
-			result[2 * i] = prev[i];
-			result[2 * i + 1] = n + 1 - prev[i];
-		}
-		return result;
 	}
 
 	// ---------------------------------------------------------------
@@ -598,7 +581,7 @@ public class KoTurnierbaumSheet extends SheetRunner implements ISheet, PtmOnline
 			return;
 		}
 		int anzMatchesR1 = aktuelleBracketGroesse / 2;
-		int[] setzliste = berechneSetzliste(aktuelleBracketGroesse);
+		int[] setzliste = KoSetzliste.berechne(aktuelleBracketGroesse);
 
 		RangeData scoresR1 = new RangeData();
 		RangeData scoresCadrage = mitCadrage ? new RangeData() : null;
@@ -958,7 +941,7 @@ public class KoTurnierbaumSheet extends SheetRunner implements ISheet, PtmOnline
 			this.cadrageBahnNummern = new int[0];
 		}
 
-		int[] setzliste = berechneSetzliste(bracketGroesse);
+		int[] setzliste = KoSetzliste.berechne(bracketGroesse);
 		int anzMatchesR1 = bracketGroesse / 2;
 		int letzteZeile = berechneLetzteZeile(anzMatchesR1);
 		int letzteSpalte = !teamAnzeige.istNummer()
@@ -1772,7 +1755,7 @@ public class KoTurnierbaumSheet extends SheetRunner implements ISheet, PtmOnline
 	 * bei ungerader, Team-B-Zeile bei gerader Setzlisten-Position).
 	 */
 	private int runde1ZeileFuerSeed(int slotSeed) {
-		int[] setzliste = berechneSetzliste(aktuelleBracketGroesse);
+		int[] setzliste = KoSetzliste.berechne(aktuelleBracketGroesse);
 		for (int m = 0; m < setzliste.length / 2; m++) {
 			if (setzliste[2 * m] == slotSeed) {
 				return teamAZeile(1, m);

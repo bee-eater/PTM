@@ -22,7 +22,7 @@ import de.petanqueturniermanager.algorithmen.schweizer.FreilosBuchholz;
 import de.petanqueturniermanager.algorithmen.schweizer.FreilosRundenText;
 import de.petanqueturniermanager.algorithmen.schweizer.SchweizerAuswertung;
 import de.petanqueturniermanager.basesheet.meldeliste.WertungsTeilnehmer;
-import de.petanqueturniermanager.algorithmen.schweizer.SchweizerRundenLeser;
+import de.petanqueturniermanager.schweizer.spielrunde.SchweizerRundenLeser;
 import de.petanqueturniermanager.algorithmen.schweizer.SchweizerSystem;
 import de.petanqueturniermanager.helper.print.PrintArea;
 import de.petanqueturniermanager.helper.ColorHelper;

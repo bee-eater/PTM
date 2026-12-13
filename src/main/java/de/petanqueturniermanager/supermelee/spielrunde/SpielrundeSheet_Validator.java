@@ -26,6 +26,7 @@ import de.petanqueturniermanager.supermelee.SpielRundeNr;
 import de.petanqueturniermanager.supermelee.SpielTagNr;
 import de.petanqueturniermanager.supermelee.konfiguration.SuperMeleeKonfigurationSheet;
 import de.petanqueturniermanager.supermelee.meldeliste.MeldeListeSheet_New;
+import de.petanqueturniermanager.helper.i18n.AlgorithmenFehlerText;
 import de.petanqueturniermanager.helper.i18n.I18n;
 import de.petanqueturniermanager.basesheet.meldeliste.TurnierSystem;
 
@@ -194,7 +195,7 @@ public class SpielrundeSheet_Validator extends SheetRunner implements ISheet, Sp
 			}
 		} catch (AlgorithmenException e) {
 			logger.error(e.getMessage(), e);
-			throw new GenerateException(e.getMessage());
+			throw new GenerateException(AlgorithmenFehlerText.von(e));
 		}
 		return teamList;
 	}

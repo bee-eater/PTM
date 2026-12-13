@@ -46,6 +46,7 @@ import de.petanqueturniermanager.helper.cellvalue.NumberCellValue;
 import de.petanqueturniermanager.helper.cellvalue.StringCellValue;
 import de.petanqueturniermanager.helper.cellvalue.properties.CellProperties;
 import de.petanqueturniermanager.helper.cellvalue.properties.ColumnProperties;
+import de.petanqueturniermanager.helper.i18n.AlgorithmenFehlerText;
 import de.petanqueturniermanager.helper.i18n.I18n;
 import de.petanqueturniermanager.helper.msgbox.MessageBox;
 import de.petanqueturniermanager.helper.msgbox.MessageBoxResult;
@@ -268,7 +269,7 @@ class SpielrundeDelegate implements SpielrundeSheetKonstanten {
 				konfigurationSheet.setAktiveSpielRunde(SpielRundeNr.from(sheet.getSpielRundeNr().getNr() - 1));
 				MessageBox.from(sheet.getxContext(), MessageBoxTypeEnum.ERROR_OK)
 						.caption(I18n.get("msg.caption.fehler.auslosen"))
-						.message(randomEx.getMessage()).show();
+						.message(AlgorithmenFehlerText.von(randomEx)).show();
 				throw new RuntimeException(randomEx);
 			}
 			randomFallbackAktiv = true;
@@ -286,7 +287,7 @@ class SpielrundeDelegate implements SpielrundeSheetKonstanten {
 			meleeSpielRunde.validateSpielerTeam(null);
 		} catch (AlgorithmenException e) {
 			logger.error(e.getMessage(), e);
-			throw new GenerateException(e.getMessage());
+			throw new GenerateException(AlgorithmenFehlerText.von(e));
 		}
 		headerPaarungen(sheet.getXSpreadSheet(), meleeSpielRunde);
 		headerSpielerNr(sheet.getXSpreadSheet());

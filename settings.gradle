@@ -1,1 +1,4 @@
 rootProject.name = 'PetanqueTurnierManager'
+
+// UNO-freier Algorithmen-Kern (Paarung, Auslosung, Wertung, Domänenmodell), siehe ptm-core/build.gradle.
+includeBuild('ptm-core')

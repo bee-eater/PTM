@@ -1,0 +1,3 @@
+// Eigenständiger Build: ptm-core wird von der LibreOffice-Extension (includeBuild im Wurzelprojekt)
+// und von weiteren Anwendungen (z. B. der Web-Version) als Composite Build eingebunden.
+rootProject.name = 'ptm-core'

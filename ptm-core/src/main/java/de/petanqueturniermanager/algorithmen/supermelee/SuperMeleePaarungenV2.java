@@ -19,7 +19,6 @@ import com.google.common.annotations.VisibleForTesting;
 
 import de.petanqueturniermanager.helper.random.RandomSource;
 import de.petanqueturniermanager.exception.AlgorithmenException;
-import de.petanqueturniermanager.helper.i18n.I18n;
 import de.petanqueturniermanager.model.MeleeSpielRunde;
 import de.petanqueturniermanager.model.Spieler;
 import de.petanqueturniermanager.model.SpielerMeldungen;
@@ -201,10 +200,10 @@ public class SuperMeleePaarungenV2 {
         SuperMeleeTeamRechner teamRechner = new SuperMeleeTeamRechner(meldungen.spieler().size(), SuperMeleeMode.Doublette);
 
         if (!teamRechner.valideAnzahlSpieler()) {
-            throw new AlgorithmenException(I18n.get("error.algorithmus.spieleranzahl.doublette", meldungen.spieler().size()));
+            throw AlgorithmenException.mitTextSchluessel("error.algorithmus.spieleranzahl.doublette", meldungen.spieler().size());
         }
         if (nurTriplette && !teamRechner.isNurTripletteMoeglich()) {
-            throw new AlgorithmenException(I18n.get("error.algorithmus.keine.triplette"));
+            throw AlgorithmenException.mitTextSchluessel("error.algorithmus.keine.triplette");
         }
 
         // Doublette-Hauptmodus: das Dummy-Team wird nach Cleanup zum Doublette = Default-Größe.
@@ -234,10 +233,10 @@ public class SuperMeleePaarungenV2 {
         SuperMeleeTeamRechner teamRechner = new SuperMeleeTeamRechner(meldungen.spieler().size(), SuperMeleeMode.Triplette);
 
         if (!teamRechner.valideAnzahlSpieler()) {
-            throw new AlgorithmenException(I18n.get("error.algorithmus.spieleranzahl.triplette", meldungen.spieler().size()));
+            throw AlgorithmenException.mitTextSchluessel("error.algorithmus.spieleranzahl.triplette", meldungen.spieler().size());
         }
         if (nurDoublette && !teamRechner.isNurDoubletteMoeglich()) {
-            throw new AlgorithmenException(I18n.get("error.algorithmus.keine.doublette"));
+            throw AlgorithmenException.mitTextSchluessel("error.algorithmus.keine.doublette");
         }
 
         // Triplette-Hauptmodus: Dummy-Teams werden nach Cleanup zu Doublettes = Ausnahme.
@@ -267,10 +266,10 @@ public class SuperMeleePaarungenV2 {
         SuperMeleeMode mode = doubletteRunde ? SuperMeleeMode.Doublette : SuperMeleeMode.Triplette;
         SuperMeleeTeamRechner rechner = new SuperMeleeTeamRechner(meldungen.spieler().size(), mode);
         if (!rechner.valideAnzahlSpieler()) {
-            throw new AlgorithmenException(I18n.get(
+            throw AlgorithmenException.mitTextSchluessel(
                     doubletteRunde ? "error.algorithmus.spieleranzahl.doublette"
                             : "error.algorithmus.spieleranzahl.triplette",
-                    meldungen.spieler().size()));
+                    meldungen.spieler().size());
         }
 
         meldungen.resetTeam();
@@ -1061,19 +1060,14 @@ public class SuperMeleePaarungenV2 {
             var kontextInfo = kontext.isEmpty() ? "" : " [" + kontext + "]";
             logger.warn("{}Spielrunde {}: Knotenlimit ({} Knoten/Pass x {} Paesse x {} Versuche) erreicht ({} Spieler).{}{}",
                     spieltagPraefix, rndNr, maxKnoten, pass1NichtLoesbar ? 1 : 2, MAX_SHUFFLE_VERSUCHE, n, pass1Info, kontextInfo);
-            throw new AlgorithmenException(
-                    "Keine gueltige Spielrunde fuer Runde " + rndNr + " moeglich — "
-                    + "Knotenlimit (" + maxKnoten + " x " + (pass1NichtLoesbar ? 1 : 2) + " Paesse x " + MAX_SHUFFLE_VERSUCHE + " Versuche) erreicht. "
-                    + "Moeglicherweise muessen Wiederholungen in den Regeln zugelassen werden.");
+            throw AlgorithmenException.mitTextSchluessel("error.algorithmus.knotenlimit", rndNr, maxKnoten,
+                    pass1NichtLoesbar ? 1 : 2, MAX_SHUFFLE_VERSUCHE);
         }
 
         var spieltagPraefix = spieltagNrFuerLog > 0 ? "Spieltag " + spieltagNrFuerLog + ", " : "";
         logger.warn("{}Spielrunde {}: Alle möglichen Spielerkombinationen ausgeschöpft ({} Spieler).",
                 spieltagPraefix, rndNr, n);
-        throw new AlgorithmenException(
-                "Keine gültige Spielrunde für Runde " + rndNr + " möglich — "
-                + "alle Spielerkombinationen sind ausgeschöpft. "
-                + "Möglicherweise müssen Wiederholungen in den Regeln zugelassen werden.");
+        throw AlgorithmenException.mitTextSchluessel("error.algorithmus.kombinationen.ausgeschoepft", rndNr);
     }
 
     private void aktualisiereBestenKandidaten(RundenKandidat kandidat, BacktrackingErgebnis ergebnis,

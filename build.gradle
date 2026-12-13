@@ -115,35 +115,10 @@ jacocoTestReport {
     }
 }
 
-// Quality Gate: Kernalgorithmen (algorithmen/*) sind reine, UNO-freie Java-Logik ohne
-// LibreOffice-Abhängigkeit und daher vollständig unit-testbar. 99% Instruction-Coverage
-// ist der erreichte Zielwert; verbleibende Lücken sind dokumentiert nicht-testbarer Code
-// (mathematisch/strukturell unerreichbare Defensiv-Zweige, siehe Commit-Historie).
-// Restliche Pakete (comp/, helper/, basesheet/, ... ) sind bewusst ausgeschlossen: dort
-// dominiert UNO-Integration, deren sinnvolle Abdeckung über UITests statt Unit-Tests läuft.
-jacocoTestCoverageVerification {
-    dependsOn test
-    // Nur algorithmen/* einbeziehen; Gate prüft die AGGREGIERTE Coverage über alle
-    // Unterpakete zusammen (BUNDLE), nicht jedes Unterpaket einzeln — einzelne
-    // schwächere Pakete (z. B. viel Fehlerbehandlungscode) werden so durch stärkere
-    // aufgewogen, solange die Gesamtqualität stimmt.
-    classDirectories.setFrom(
-            files(classDirectories.files.collect {
-                fileTree(dir: it, include: 'de/petanqueturniermanager/algorithmen/**')
-            })
-    )
-    violationRules {
-        rule {
-            element = 'BUNDLE'
-            limit {
-                counter = 'INSTRUCTION'
-                minimum = 0.99
-            }
-        }
-    }
-}
+// Quality Gate der Kernalgorithmen (algorithmen/*, 99 %) und des Domänenmodells (model/*, 80 %):
+// liegt mit dem Code in ptm-core (ptm-core/build.gradle) und läuft über 'check' mit.
 
-// Zweites Quality Gate: ausgewählte UNO-freie Support-Pakete (model/, spielerdb/,
+// Zweites Quality Gate: ausgewählte UNO-freie Support-Pakete (spielerdb/,
 // spielerdb/importer/, timer/) sind ebenfalls vollständig unit-testbar. 80%
 // Instruction-Coverage ist der erreichte Zielwert für dieses Gate — bewusst
 // niedriger als bei algorithmen/*, weil hier mehr Fehlerbehandlungscode
@@ -162,7 +137,6 @@ tasks.register('jacocoSupportPackagesCoverageVerification', JacocoCoverageVerifi
     classDirectories.setFrom(
             files(tasks.named('jacocoTestReport').get().classDirectories.files.collect {
                 fileTree(dir: it, includes: [
-                        'de/petanqueturniermanager/model/**',
                         'de/petanqueturniermanager/spielerdb/*.class',
                         'de/petanqueturniermanager/spielerdb/importer/**',
                         'de/petanqueturniermanager/timer/**',
@@ -190,7 +164,16 @@ tasks.register('jacocoSupportPackagesCoverageVerification', JacocoCoverageVerifi
 }
 
 tasks.named('check').configure {
-    dependsOn 'jacocoTestReport', 'jacocoTestCoverageVerification', 'jacocoSupportPackagesCoverageVerification'
+    dependsOn 'jacocoTestReport', 'jacocoSupportPackagesCoverageVerification',
+            gradle.includedBuild('ptm-core').task(':check')
+}
+
+// Die Tests und SpotBugs des Kerns laufen mit denen der Extension (auch in der CI).
+tasks.named('test').configure {
+    dependsOn gradle.includedBuild('ptm-core').task(':test')
+}
+tasks.named('spotbugsMain').configure {
+    dependsOn gradle.includedBuild('ptm-core').task(':spotbugsMain')
 }
 
 // Die Node-Module der WhatsApp-Bridge laufen mit den Unit-Tests (auch in der CI, dort ist Node vorhanden).
@@ -201,8 +184,8 @@ tasks.named('test').configure {
 // ===================================================
 // NullAway via ErrorProne (Block B4 aus architektur-robust-analyse.md)
 // ===================================================
-// Annotated-Default — Pilot auf `helper.random` (kleines, neues Paket mit
-// nur einer Klasse). Methoden/Felder dort gelten als non-null, sofern nicht
+// Annotated-Default — Pilot war `helper.random` (liegt inzwischen in ptm-core und
+// wird dort geprüft). Methoden/Felder dort gelten als non-null, sofern nicht
 // explizit @Nullable annotiert. JSpecify-Mode aktiv, damit @org.jspecify.*
 // statt @javax.annotation.Nullable verwendet wird.
 //
@@ -225,7 +208,7 @@ tasks.withType(JavaCompile).configureEach {
         // nur NullAway scharf schalten.
         options.errorprone.disableAllChecks = true
         options.errorprone.check('NullAway', CheckSeverity.ERROR)
-        options.errorprone.option('NullAway:AnnotatedPackages', 'de.petanqueturniermanager.helper.random,de.petanqueturniermanager.onlinesync.speicher,de.petanqueturniermanager.spielerdb.webview,de.petanqueturniermanager.comp.newrelease,de.petanqueturniermanager.ptmonline.status')
+        options.errorprone.option('NullAway:AnnotatedPackages', 'de.petanqueturniermanager.onlinesync.speicher,de.petanqueturniermanager.spielerdb.webview,de.petanqueturniermanager.comp.newrelease,de.petanqueturniermanager.ptmonline.status')
         options.errorprone.option('NullAway:JSpecifyMode', 'true')
     }
 }
@@ -259,6 +242,8 @@ configurations {
 
 dependencies {
 
+    // UNO-freier Algorithmen-Kern, eingebunden per includeBuild (settings.gradle)
+    implementation 'de.petanqueturniermanager:ptm-core:1.0.0'
     implementation 'com.google.guava:guava:33.5.0-jre'
     implementation 'org.apache.commons:commons-lang3:3.20.0'
     implementation 'org.apache.commons:commons-collections4:4.5.0'

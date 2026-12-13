@@ -1,0 +1,171 @@
+// ===================================================
+// ptm-core – UNO-freier Algorithmen-Kern
+// ===================================================
+// Paarungs-, Auslosungs- und Wertungsalgorithmen samt Domänenmodell. Keine Abhängigkeit zu
+// LibreOffice: Die UNO-Jars liegen nicht im Classpath, jeder Zugriff darauf bricht schon das
+// Kompilieren. Eingebunden wird der Kern per Composite Build (includeBuild) von der
+// LibreOffice-Extension und von weiteren Anwendungen.
+//
+// Aufruf (aus dem Wurzelprojekt der Extension):
+//   ./gradlew test            — führt über die Abhängigkeit auch die Kern-Tests aus
+//   ./gradlew :ptm-core:check — nur der Kern (Tests, SpotBugs, Coverage-Gates)
+
+plugins {
+    id 'java-library'
+    id 'jacoco'
+    id 'com.github.spotbugs' version '6.0.26'
+    id 'net.ltgt.errorprone' version '4.1.0'
+}
+
+import com.github.spotbugs.snom.Confidence
+import com.github.spotbugs.snom.Effort
+import net.ltgt.gradle.errorprone.CheckSeverity
+
+group = 'de.petanqueturniermanager'
+version = '1.0.0'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    // Guava-Typen (ImmutableList) sind Teil der öffentlichen Schnittstelle des Modells.
+    api 'com.google.guava:guava:33.5.0-jre'
+    implementation 'org.apache.commons:commons-lang3:3.20.0'
+    implementation 'org.apache.commons:commons-collections4:4.5.0'
+    implementation 'org.apache.commons:commons-text:1.15.0'
+    implementation 'org.apache.logging.log4j:log4j-api:2.25.3'
+
+    errorprone 'com.google.errorprone:error_prone_core:2.36.0'
+    errorprone 'com.uber.nullaway:nullaway:0.12.1'
+    compileOnly 'org.jspecify:jspecify:1.0.0'
+
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.14.3'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testImplementation 'org.assertj:assertj-core:3.27.6'
+    testImplementation 'com.google.code.gson:gson:2.13.2'
+    // ErrorLogMitschnitt hängt einen Appender an die Log4j-Konfiguration.
+    testImplementation 'org.apache.logging.log4j:log4j-core:2.25.3'
+}
+
+// ===================================================
+// Compiler-Lints – wie in der Extension
+// ===================================================
+// Produktions-Source: -Xlint:all -Werror. classfile und this-escape sind dort begründet
+// unterdrückt (siehe Wurzel-build.gradle) und werden hier für einheitliche Regeln übernommen.
+tasks.named('compileJava').configure {
+    options.compilerArgs.addAll(['-Xlint:all,-classfile,-this-escape', '-Werror'])
+}
+
+tasks.named('compileTestJava').configure {
+    options.compilerArgs.addAll(['-Xlint:all,-classfile,-this-escape'])
+    options.errorprone.enabled = false
+}
+
+// ===================================================
+// NullAway via ErrorProne – wie in der Extension
+// ===================================================
+def errorProneAktiviert = !project.hasProperty('disableErrorProne')
+
+tasks.withType(JavaCompile).configureEach {
+    options.errorprone.enabled = errorProneAktiviert
+    if (errorProneAktiviert) {
+        options.errorprone.disableAllChecks = true
+        options.errorprone.check('NullAway', CheckSeverity.ERROR)
+        options.errorprone.option('NullAway:AnnotatedPackages', 'de.petanqueturniermanager.helper.random')
+        options.errorprone.option('NullAway:JSpecifyMode', 'true')
+    }
+}
+
+// ===================================================
+// SpotBugs – hartes Quality Gate wie in der Extension
+// ===================================================
+spotbugs {
+    toolVersion = '4.9.6'
+    ignoreFailures = false
+    effort = Effort.valueOf('MAX')
+    reportLevel = Confidence.valueOf('LOW')
+    excludeFilter = file('config/spotbugs/exclude.xml')
+}
+
+tasks.withType(com.github.spotbugs.snom.SpotBugsTask).configureEach {
+    reports {
+        html { required = true }
+        xml { required = true }
+    }
+}
+
+tasks.named('spotbugsTest').configure {
+    enabled = false
+}
+
+// ===================================================
+// Tests und Coverage-Gates (aus der Extension übernommen)
+// ===================================================
+test {
+    useJUnitPlatform()
+    finalizedBy 'jacocoTestReport'
+}
+
+jacoco {
+    toolVersion = '0.8.14'
+}
+
+jacocoTestReport {
+    dependsOn test
+    reports {
+        html.required = true
+        xml.required = true
+    }
+}
+
+// Kernalgorithmen (algorithmen/*): 99 % Instruction-Coverage, aggregiert über alle Unterpakete.
+// Verbleibende Lücken sind dokumentiert nicht testbare Defensiv-Zweige.
+jacocoTestCoverageVerification {
+    dependsOn test
+    classDirectories.setFrom(
+            files(classDirectories.files.collect {
+                fileTree(dir: it, include: 'de/petanqueturniermanager/algorithmen/**')
+            })
+    )
+    violationRules {
+        rule {
+            element = 'BUNDLE'
+            limit {
+                counter = 'INSTRUCTION'
+                minimum = 0.99
+            }
+        }
+    }
+}
+
+// Domänenmodell (model/*): 80 % Instruction-Coverage, wie zuvor im Support-Gate der Extension.
+tasks.register('jacocoModelCoverageVerification', JacocoCoverageVerification) {
+    dependsOn test
+    executionData.setFrom(tasks.named('jacocoTestReport').get().executionData)
+    sourceDirectories.setFrom(tasks.named('jacocoTestReport').get().sourceDirectories)
+    classDirectories.setFrom(
+            files(tasks.named('jacocoTestReport').get().classDirectories.files.collect {
+                fileTree(dir: it, include: 'de/petanqueturniermanager/model/**')
+            })
+    )
+    violationRules {
+        rule {
+            element = 'BUNDLE'
+            limit {
+                counter = 'INSTRUCTION'
+                minimum = 0.80
+            }
+        }
+    }
+}
+
+tasks.named('check').configure {
+    dependsOn 'jacocoTestReport', 'jacocoTestCoverageVerification', 'jacocoModelCoverageVerification'
+}

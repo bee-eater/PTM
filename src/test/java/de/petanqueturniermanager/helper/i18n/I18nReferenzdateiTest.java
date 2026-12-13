@@ -36,12 +36,16 @@ import org.junit.jupiter.api.Test;
  * werden (z.B. {@code I18n.get("toolbar.checkin.sort." + modus)}), erscheinen nie als vollständiges
  * Literal. Solche auf einen Punkt endenden Literale (z.B. {@code "toolbar.checkin.sort."}) werden
  * separat erkannt; jeder Referenzschlüssel mit passendem Präfix gilt dann als genutzt.
+ * <p>
+ * Durchsucht werden die Quellen der Extension und des Algorithmen-Kerns ({@code ptm-core}): Der Kern
+ * übergibt Übersetzungsschlüssel in {@code AlgorithmenException}, übersetzt werden sie hier.
  */
 class I18nReferenzdateiTest {
 
     private static final String I18N_ORDNER = "de/petanqueturniermanager/i18n/";
     private static final String REFERENZ_DATEI = "messages.properties";
-    private static final Path QUELL_ORDNER = Path.of("src/main/java");
+    private static final List<Path> QUELL_ORDNER = List.of(Path.of("src/main/java"),
+            Path.of("ptm-core/src/main/java"));
 
     /**
      * Erkennt String-Literale der Form "segment.segment[.segment...]"
@@ -90,7 +94,8 @@ class I18nReferenzdateiTest {
 
     @Test
     void quellordnerVorhanden() {
-        assertThat(QUELL_ORDNER).as("Java-Quellordner nicht gefunden: %s", QUELL_ORDNER).isDirectory();
+        assertThat(QUELL_ORDNER).allSatisfy(
+                ordner -> assertThat(ordner).as("Java-Quellordner nicht gefunden: %s", ordner).isDirectory());
     }
 
     private Set<String> referenzSchluessel() throws IOException {
@@ -104,7 +109,7 @@ class I18nReferenzdateiTest {
     }
 
     private Set<String> imCodeVerwendeteSchluessel() throws IOException {
-        assertThat(QUELL_ORDNER).as("Java-Quellordner nicht gefunden: %s", QUELL_ORDNER).isDirectory();
+        quellordnerVorhanden();
 
         Set<String> referenzKeys = referenzSchluessel();
         // Gültige Präfixe aus der Referenzdatei ableiten (erster Segment jedes Schlüssels).
@@ -122,29 +127,31 @@ class I18nReferenzdateiTest {
         // ihre Präfix-Literale werden hier gesammelt und anschließend zu Referenzschlüsseln aufgelöst.
         Set<String> literalPraefixe = new TreeSet<>();
         SoftAssertions soft = new SoftAssertions();
-        try (var stream = Files.walk(QUELL_ORDNER)) {
-            stream.filter(p -> p.toString().endsWith(".java"))
-                    .forEach(datei -> {
-                        try {
-                            String quelltext = Files.readString(datei, StandardCharsets.UTF_8);
-                            var matcher = I18N_SCHLUESSEL_MUSTER.matcher(quelltext);
-                            while (matcher.find()) {
-                                String schluessel = matcher.group(1);
-                                if (gueltigePraefixe.stream().anyMatch(schluessel::startsWith)) {
-                                    gefunden.add(schluessel);
+        for (Path ordner : QUELL_ORDNER) {
+            try (var stream = Files.walk(ordner)) {
+                stream.filter(p -> p.toString().endsWith(".java"))
+                        .forEach(datei -> {
+                            try {
+                                String quelltext = Files.readString(datei, StandardCharsets.UTF_8);
+                                var matcher = I18N_SCHLUESSEL_MUSTER.matcher(quelltext);
+                                while (matcher.find()) {
+                                    String schluessel = matcher.group(1);
+                                    if (gueltigePraefixe.stream().anyMatch(schluessel::startsWith)) {
+                                        gefunden.add(schluessel);
+                                    }
                                 }
-                            }
-                            var praefixMatcher = I18N_PRAEFIX_MUSTER.matcher(quelltext);
-                            while (praefixMatcher.find()) {
-                                String praefix = praefixMatcher.group(1);
-                                if (gueltigePraefixe.stream().anyMatch(praefix::startsWith)) {
-                                    literalPraefixe.add(praefix);
+                                var praefixMatcher = I18N_PRAEFIX_MUSTER.matcher(quelltext);
+                                while (praefixMatcher.find()) {
+                                    String praefix = praefixMatcher.group(1);
+                                    if (gueltigePraefixe.stream().anyMatch(praefix::startsWith)) {
+                                        literalPraefixe.add(praefix);
+                                    }
                                 }
+                            } catch (IOException e) {
+                                soft.fail("Datei konnte nicht gelesen werden: %s — %s", datei, e.getMessage());
                             }
-                        } catch (IOException e) {
-                            soft.fail("Datei konnte nicht gelesen werden: %s — %s", datei, e.getMessage());
-                        }
-                    });
+                        });
+            }
         }
         soft.assertAll();
 
