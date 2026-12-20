@@ -41,6 +41,8 @@ import de.petanqueturniermanager.basesheet.meldeliste.MeldeListeHelper;
 import de.petanqueturniermanager.basesheet.meldeliste.MeldelisteUuidIndex;
 import de.petanqueturniermanager.basesheet.meldeliste.TurnierSystem;
 import de.petanqueturniermanager.basesheet.meldeliste.WertungsTeilnehmer;
+import de.petanqueturniermanager.basesheet.spielrunde.AnwurfSpalte;
+import de.petanqueturniermanager.basesheet.spielrunde.SpielpaarungTrennlinie;
 import de.petanqueturniermanager.basesheet.spielrunde.BahnBelegung;
 import de.petanqueturniermanager.basesheet.spielrunde.ErgebnisBlattLayout;
 import de.petanqueturniermanager.basesheet.spielrunde.IZeitplanSpielrundeSheet;
@@ -99,7 +101,12 @@ public abstract class FormuleXAbstractSpielrundeSheet extends SheetRunner implem
 
     public static final int NR_CHARHEIGHT = 18;
     public static final int BAHN_NR_SPALTE = 0;
-    public static final int TEAM_A_SPALTE = BAHN_NR_SPALTE + 1;
+    /**
+     * Anwurf „A“/„B“ je Begegnung ({@link AnwurfSpalte}). Gehört seit 5.40.56 fest zum Layout, bei ausgeschaltetem
+     * „Anwurf auslosen“ leer und ausgeblendet; ältere Blätter stellt {@code AnwurfSpalteEinfuegen} um.
+     */
+    public static final int ANWURF_SPALTE = BAHN_NR_SPALTE + 1;
+    public static final int TEAM_A_SPALTE = ANWURF_SPALTE + 1;
     public static final int TEAM_B_SPALTE = TEAM_A_SPALTE + 1;
     public static final int ERG_TEAM_A_SPALTE = TEAM_B_SPALTE + 1;
     public static final int ERG_TEAM_B_SPALTE = ERG_TEAM_A_SPALTE + 1;
@@ -491,11 +498,14 @@ public abstract class FormuleXAbstractSpielrundeSheet extends SheetRunner implem
         }
         int freispielPlus = getKonfigurationSheet().getFreispielPunktePlus();
         int freispielMinus = getKonfigurationSheet().getFreispielPunkteMinus();
+        List<String> anwurf = AnwurfSpalte.wuerfle(paarungen, getKonfigurationSheet().isAnwurfAuslosen());
         RangeData rangeData = new RangeData();
 
-        for (TeamPaarung teamPaarung : paarungen) {
+        for (int i = 0; i < paarungen.size(); i++) {
             SheetRunner.testDoCancelTask();
+            TeamPaarung teamPaarung = paarungen.get(i);
             RowData row = rangeData.addNewRow();
+            row.add(new CellData(anwurf.get(i))); // Anwurf „A“/„B“, leer beim Freilos oder ohne Auslosung
             row.add(new CellData("")); // Team A folgt per Formel (teamFormelnSchreiben)
             row.add(new CellData("")); // Team B bzw. leer = Freilos
             if (!teamPaarung.hasB()) {
@@ -505,7 +515,7 @@ public abstract class FormuleXAbstractSpielrundeSheet extends SheetRunner implem
             }
         }
 
-        Position startPos = Position.from(TEAM_A_SPALTE, ERSTE_DATEN_ZEILE);
+        Position startPos = Position.from(ANWURF_SPALTE, ERSTE_DATEN_ZEILE);
         RangeHelper.from(this, rangeData.getRangePosition(startPos)).setDataInRange(rangeData);
         teamFormelnSchreiben(paarungen);
 
@@ -551,7 +561,7 @@ public abstract class FormuleXAbstractSpielrundeSheet extends SheetRunner implem
         processBoxinfo("processbox.formatiere.daten");
 
         XSpreadsheet sheet = getXSpreadSheet();
-        Position datenStart = Position.from(TEAM_A_SPALTE, ERSTE_DATEN_ZEILE);
+        Position datenStart = Position.from(ANWURF_SPALTE, ERSTE_DATEN_ZEILE);
         Position datenEnd = letztePositionRechtsUnten();
 
         RangePosition datenRangeInclErg = RangePosition.from(datenStart, datenEnd);
@@ -570,8 +580,12 @@ public abstract class FormuleXAbstractSpielrundeSheet extends SheetRunner implem
         getSheetHelper().setPropertyInRange(sheet, datenRangeInclErg, HORI_JUSTIFY, CellHoriJustify.CENTER);
         getSheetHelper().setPropertyInRange(sheet, datenRangeInclErg, VERT_JUSTIFY, CellVertJustify2.CENTER);
 
+        AnwurfSpalte.datenFormatieren(getSheetHelper(), sheet,
+                RangePosition.from(datenRangeInclErg).endeSpalte(ANWURF_SPALTE));
+
         // Team-Spalten: große Schrift
-        RangePosition teamSpalten = RangePosition.from(datenRangeInclErg).endeSpalte(TEAM_B_SPALTE);
+        RangePosition teamSpalten = RangePosition.from(datenRangeInclErg).startSpalte(TEAM_A_SPALTE)
+                .endeSpalte(TEAM_B_SPALTE);
         getSheetHelper().setPropertyInRange(sheet, teamSpalten, CHAR_HEIGHT, 32);
         getSheetHelper().setPropertyInRange(sheet, teamSpalten, CHAR_WEIGHT, FontWeight.BOLD);
 
@@ -638,6 +652,9 @@ public abstract class FormuleXAbstractSpielrundeSheet extends SheetRunner implem
                 .setEndPosMergeSpaltePlus(1);
         getSheetHelper().setStringValueInCell(headerValueZeile2);
 
+        AnwurfSpalte.kopfUndBreite(getSheetHelper(), getXSpreadSheet(), ANWURF_SPALTE, ERSTE_HEADER_ZEILE, headerColor,
+                getKonfigurationSheet().isAnwurfAuslosen());
+
         rundenStartzeitFeld();
     }
 
@@ -680,11 +697,6 @@ public abstract class FormuleXAbstractSpielrundeSheet extends SheetRunner implem
         }
         int letzteZeile = letztePos.getZeile();
 
-        RangePosition bahnNrRange = RangePosition.from(BAHN_NR_SPALTE, ERSTE_HEADER_ZEILE,
-                BAHN_NR_SPALTE, letzteZeile);
-        getSheetHelper().setPropertyInRange(sheet, bahnNrRange, TABLE_BORDER2,
-                BorderFactory.from().allThin().doubleLn().forRight().toBorder());
-
         RangePosition teamBRange = RangePosition.from(TEAM_B_SPALTE, ERSTE_HEADER_ZEILE,
                 TEAM_B_SPALTE, letzteZeile);
         getSheetHelper().setPropertyInRange(sheet, teamBRange, TABLE_BORDER2,
@@ -694,6 +706,15 @@ public abstract class FormuleXAbstractSpielrundeSheet extends SheetRunner implem
                 ERG_TEAM_B_SPALTE, ZWEITE_HEADER_ZEILE);
         getSheetHelper().setPropertyInRange(sheet, headerUntenRange, TABLE_BORDER2,
                 BorderFactory.from().boldLn().forBottom().toBorder());
+
+        // Bahn- und Anwurf-Kopf sind über beide Kopfzeilen verbunden: Die untere Linie rendert LO an der Ankerzelle.
+        RangePosition verbundeneKoepfe = RangePosition.from(BAHN_NR_SPALTE, ERSTE_HEADER_ZEILE, ANWURF_SPALTE,
+                ERSTE_HEADER_ZEILE);
+        getSheetHelper().setPropertyInRange(sheet, verbundeneKoepfe, TABLE_BORDER2,
+                BorderFactory.from().boldLn().forBottom().toBorder());
+
+        SpielpaarungTrennlinie.setzen(getSheetHelper(), sheet, BAHN_NR_SPALTE, TEAM_A_SPALTE, ERSTE_HEADER_ZEILE,
+                letzteZeile);
     }
 
     private void druckBereichSetzen() throws GenerateException {

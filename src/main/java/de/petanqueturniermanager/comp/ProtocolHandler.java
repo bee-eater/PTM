@@ -3,7 +3,6 @@
  */
 package de.petanqueturniermanager.comp;
 
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -60,6 +59,7 @@ import de.petanqueturniermanager.exception.GenerateException;
 import de.petanqueturniermanager.timer.TimerDialog;
 import de.petanqueturniermanager.timer.TimerManager;
 import de.petanqueturniermanager.webserver.WebServerManager;
+import de.petanqueturniermanager.comp.kompatibilitaet.PluginVersionAktualisieren;
 import de.petanqueturniermanager.comp.newrelease.DirectUpdate;
 import de.petanqueturniermanager.comp.newrelease.DownloadExtension;
 import de.petanqueturniermanager.comp.newrelease.ReleaseSeiteUrl;
@@ -70,6 +70,7 @@ import de.petanqueturniermanager.helper.DocumentPropertiesHelper;
 import de.petanqueturniermanager.helper.BrowserOeffner;
 import de.petanqueturniermanager.helper.Lo;
 import de.petanqueturniermanager.helper.LoMainThread;
+import de.petanqueturniermanager.helper.OptionsSeiteOeffner;
 import de.petanqueturniermanager.helper.perflog.PerfLog;
 import de.petanqueturniermanager.helper.i18n.I18n;
 import de.petanqueturniermanager.helper.msgbox.MessageBox;
@@ -118,11 +119,9 @@ import de.petanqueturniermanager.konfigdialog.properties.ZeitplanDialog;
 import de.petanqueturniermanager.konfigdialog.properties.BahnenDialog;
 import de.petanqueturniermanager.konfigdialog.properties.TurnierDialog;
 import de.petanqueturniermanager.konfigdialog.properties.TurnierStartseiteDialog;
-import de.petanqueturniermanager.ki.KiNeuesTurnierDialog;
-import de.petanqueturniermanager.ki.KiFehlerMeldenService;
-import de.petanqueturniermanager.helper.notebooklm.NotebookLmExporter;
+import de.petanqueturniermanager.ki.KiHilfeDialog;
+import de.petanqueturniermanager.helper.fehlermelden.FehlerMeldenService;
 import de.petanqueturniermanager.helper.sheet.SheetMetadataHelper;
-import de.petanqueturniermanager.helper.upload.ExportFormat;
 import de.petanqueturniermanager.helper.upload.ExportPfadHelper;
 import de.petanqueturniermanager.liga.meldeliste.LigaExportInVerzeichnis;
 import de.petanqueturniermanager.liga.meldeliste.LigaFtpUpload;
@@ -252,7 +251,6 @@ public class ProtocolHandler extends WeakBase implements XDispatchProvider, XDis
 	// Export
 	public static final String CMD_EXPORT_VERZEICHNIS = "export_verzeichnis";
 	public static final String CMD_EXPORT_FTP_UPLOAD  = "export_ftp_upload";
-	public static final String CMD_EXPORT_NOTEBOOKLM  = "export_notebooklm";
 	public static final String CMD_SIEGERGELD_BERECHNEN = "siegergeld_berechnen";
 	public static final String CMD_PLANUNGSRECHNER_BERECHNEN = "planungsrechner_berechnen";
 	// SuperMelee
@@ -446,6 +444,8 @@ public class ProtocolHandler extends WeakBase implements XDispatchProvider, XDis
 	public static final String CMD_PTMONLINE_TURNIER_VERBINDEN       = "ptmonline_turnier_verbinden";
 	public static final String CMD_PTMONLINE_MENU = "ptmonline_menu";
 	public static final String CMD_PTMONLINE_VERBINDUNG_TRENNEN      = "ptmonline_verbindung_trennen";
+	/** Öffnet die Optionsseite mit den PTM-Online-Zugangsdaten; nur als Schaltfläche der PTM-Online-Infoleiste. */
+	public static final String CMD_PTMONLINE_ZUGANGSDATEN            = "ptmonline_zugangsdaten";
 	public static final String CMD_PTMONLINE_ANMELDUNGEN_IMPORTIEREN = "ptmonline_anmeldungen_importieren";
 	public static final String CMD_PTMONLINE_ZUORDNUNG_WIEDERHERSTELLEN = "ptmonline_zuordnung_wiederherstellen";
 	public static final String CMD_PTMONLINE_SYNC_PAUSIEREN          = "ptmonline_sync_pausieren";
@@ -489,7 +489,7 @@ public class ProtocolHandler extends WeakBase implements XDispatchProvider, XDis
 	public static final String CMD_PROCESSBOX_ANZEIGEN   = "processboxAnzeigen";
 	public static final String CMD_PROJEKT_SEITE_OEFFNEN = "projekt_seite_oeffnen";
 	public static final String CMD_FEHLER_MELDEN         = "fehler_melden";
-	public static final String CMD_KI_NEUES_TURNIER      = "ki_neues_turnier";
+	public static final String CMD_KI_HILFE              = "ki_hilfe";
 
 	private static final String PROJEKT_SEITE_URL =
 			"https://michaelmassee.github.io/Petanque-Turnier-Manager/";
@@ -1455,7 +1455,7 @@ public class ProtocolHandler extends WeakBase implements XDispatchProvider, XDis
 				oeffneBrowserUrl(PROJEKT_SEITE_URL);
 				break;
 			case CMD_FEHLER_MELDEN:
-				KiFehlerMeldenService.melden(ws);
+				FehlerMeldenService.melden(ws);
 				break;
 			case CMD_SUPERMELEE_WIKI:
 			case CMD_LIGA_WIKI:
@@ -1579,13 +1579,12 @@ public class ProtocolHandler extends WeakBase implements XDispatchProvider, XDis
 			case CMD_KONFIGURATION_TURNIER_STARTSEITE ->
 					new TurnierStartseiteDialog(erzeugeWorkingSpreadsheetFuerDispatch()).zeigen();
 			case CMD_EXPORT_VERZEICHNIS   -> exportiereAktuellesTurnierInVerzeichnis(erzeugeWorkingSpreadsheetFuerDispatch());
-			case CMD_EXPORT_NOTEBOOKLM   -> exportiereFuerNotebookLm(erzeugeWorkingSpreadsheetFuerDispatch());
 			case CMD_DOWNLOAD_EXTENSION   -> starteDownloadExtension();
 			case CMD_TOOLBAR_START        -> oeffneTurnierStartDialog();
 			case CMD_TOOLBAR_NEU_IN_NEUER_DATEI ->
 					new TurnierSystemNeueDateiAuswahlDialog(erzeugeWorkingSpreadsheetFuerDispatch()).zeige();
-			case CMD_KI_NEUES_TURNIER ->
-					new KiNeuesTurnierDialog(erzeugeWorkingSpreadsheetFuerDispatch()).zeige();
+			case CMD_KI_HILFE ->
+					KiHilfeDialog.zeige(erzeugeWorkingSpreadsheetFuerDispatch());
 			case CMD_ANKUENDIGUNG -> AnkuendigungAktion.ausfuehren(erzeugeWorkingSpreadsheetFuerDispatch());
 			case CMD_TOOLBAR_OEFFNEN            -> erzeugeWorkingSpreadsheetFuerDispatch()
 					.executeDispatch(".uno:Open", "_self", 0, new PropertyValue[0]);
@@ -1619,6 +1618,8 @@ public class ProtocolHandler extends WeakBase implements XDispatchProvider, XDis
 					.turnierVerbinden(erzeugeWorkingSpreadsheetFuerDispatch());
 			case CMD_PTMONLINE_VERBINDUNG_TRENNEN      -> de.petanqueturniermanager.ptmonline.ui.PtmOnlineDispatcher
 					.verbindungTrennen(erzeugeWorkingSpreadsheetFuerDispatch());
+			case CMD_PTMONLINE_ZUGANGSDATEN            -> OptionsSeiteOeffner.oeffne(erzeugeWorkingSpreadsheetFuerDispatch(),
+					OptionsSeiteOeffner.SEITE_PTMONLINE);
 			case CMD_PTMONLINE_ANMELDUNGEN_IMPORTIEREN -> de.petanqueturniermanager.ptmonline.ui.PtmOnlineDispatcher
 					.anmeldungenImportieren(erzeugeWorkingSpreadsheetFuerDispatch());
 			case CMD_PTMONLINE_ZUORDNUNG_WIEDERHERSTELLEN -> de.petanqueturniermanager.ptmonline.ui.PtmOnlineDispatcher
@@ -1744,62 +1745,6 @@ public class ProtocolHandler extends WeakBase implements XDispatchProvider, XDis
 					.testTurnierSystem(TurnierSystem.TRIPTETE).start();
 			default -> { }
 		}
-	}
-
-	private void exportiereFuerNotebookLm(WorkingSpreadsheet ws) throws Exception {
-		var pfadOpt = ExportPfadHelper.waehlePfad(xContext, ws);
-		if (pfadOpt.isEmpty()) {
-			return;
-		}
-		processBoxFuerDispatchFrame().visibleWennAutomatisch().clearWennNotRunning().info("Start " + CMD_EXPORT_NOTEBOOKLM);
-		Path zielVerzeichnis = NotebookLmExporter.bereiteExportOrdnerVor(pfadOpt.get());
-		NotebookLmExporter.exportiereQuellen(zielVerzeichnis);
-		NotebookLmExporter.exportiereSystemInfo(zielVerzeichnis, ws);
-		SheetRunner runner = switch (new DocumentPropertiesHelper(ws).getTurnierSystemAusDocument()) {
-			case SUPERMELEE -> new SupermeleeExportInVerzeichnis(ws, zielVerzeichnis, ExportFormat.EIN_DOKUMENT_MD)
-					.testTurnierSystem(TurnierSystem.SUPERMELEE);
-			case LIGA -> new LigaExportInVerzeichnis(ws, zielVerzeichnis, ExportFormat.EIN_DOKUMENT_MD)
-					.testTurnierSystem(TurnierSystem.LIGA);
-			case JGJ -> new JGJExportInVerzeichnis(ws, zielVerzeichnis, ExportFormat.EIN_DOKUMENT_MD)
-					.testTurnierSystem(TurnierSystem.JGJ);
-			case SCHWEIZER -> new SchweizerExportInVerzeichnis(ws, zielVerzeichnis, ExportFormat.EIN_DOKUMENT_MD)
-					.testTurnierSystem(TurnierSystem.SCHWEIZER);
-			case MAASTRICHTER -> new MaastrichterExportInVerzeichnis(ws, zielVerzeichnis, ExportFormat.EIN_DOKUMENT_MD)
-					.testTurnierSystem(TurnierSystem.MAASTRICHTER);
-			case KO -> new KoExportInVerzeichnis(ws, zielVerzeichnis, ExportFormat.EIN_DOKUMENT_MD)
-					.testTurnierSystem(TurnierSystem.KO);
-			case FORMULEX -> new FormuleXExportInVerzeichnis(ws, zielVerzeichnis, ExportFormat.EIN_DOKUMENT_MD)
-					.testTurnierSystem(TurnierSystem.FORMULEX);
-			case KASKADE -> new KaskadeExportInVerzeichnis(ws, zielVerzeichnis, ExportFormat.EIN_DOKUMENT_MD)
-					.testTurnierSystem(TurnierSystem.KASKADE);
-			case POULE -> new PouleExportInVerzeichnis(ws, zielVerzeichnis, ExportFormat.EIN_DOKUMENT_MD)
-					.testTurnierSystem(TurnierSystem.POULE);
-			case TRIPTETE -> new TripTeteExportInVerzeichnis(ws, zielVerzeichnis, ExportFormat.EIN_DOKUMENT_MD)
-					.testTurnierSystem(TurnierSystem.TRIPTETE);
-			default -> null;
-		};
-		if (runner != null) {
-			// .start() + .join(): Turnierdaten-Export muss abgeschlossen sein, BEVOR der
-			// Export-Ordner geöffnet wird — sonst sieht der Anwender den Ordner/die
-			// Turnierdaten-Datei, bevor der Hintergrund-Export sie geschrieben hat.
-			runner.start();
-			try {
-				runner.join();
-			} catch (InterruptedException e) {
-				Thread.currentThread().interrupt();
-				throw new GenerateException("Export für Gemini Notebook unterbrochen: " + e.getMessage());
-			}
-			if (runner.isLetzterLaufFehlgeschlagen()) {
-				throw new GenerateException(I18n.get("notebooklm.export.turnierdaten.fehlgeschlagen"));
-			}
-		}
-
-		NotebookLmExporter.oeffneExportOrdner(zielVerzeichnis);
-		NotebookLmExporter.oeffneGeminiNotebookImBrowser();
-		MessageBox.from(xContext, MessageBoxTypeEnum.INFO_OK)
-				.caption(I18n.get("notebooklm.export.dialog.titel"))
-				.message(I18n.get("notebooklm.export.dialog.text", zielVerzeichnis.toString()))
-				.show();
 	}
 
 	private void ladeAktuellenTurnierExportHoch(WorkingSpreadsheet ws) throws Exception {
@@ -2062,7 +2007,7 @@ public class ProtocolHandler extends WeakBase implements XDispatchProvider, XDis
 				new FarbenDialog(ws).createDialog();
 				break;
 			case CMD_KONFIGURATION_UPDATE_ERSTELLT_MIT_VERSION:
-				DocumentHelper.setDocErstelltMitVersion(ws);
+				new PluginVersionAktualisieren(ws, ts).start();
 				break;
 			case CMD_EXPORT_UPLOAD_KONFIGURATION:
 				new ExportUploadKonfigDialog(ws).createDialog();
@@ -2070,7 +2015,7 @@ public class ProtocolHandler extends WeakBase implements XDispatchProvider, XDis
 			default:
 				break;
 			}
-		} catch (GenerateException | com.sun.star.uno.Exception e) {
+		} catch (com.sun.star.uno.Exception e) {
 			logger.error(e.getMessage(), e);
 		}
 	}
@@ -2451,8 +2396,7 @@ public class ProtocolHandler extends WeakBase implements XDispatchProvider, XDis
 			}
 			return switch (command) {
 			case CMD_EXPORT_VERZEICHNIS,
-				 CMD_EXPORT_FTP_UPLOAD,
-				 CMD_EXPORT_NOTEBOOKLM                    -> istExportfaehigesTurnier(ts);
+				 CMD_EXPORT_FTP_UPLOAD                    -> istExportfaehigesTurnier(ts);
 			case CMD_SIEGERGELD_BERECHNEN                 -> true;
 			// Planungsrechner: eigenständig, unabhängig vom aktiven Turniersystem immer aktiv
 			case CMD_PLANUNGSRECHNER_BERECHNEN              -> true;
@@ -2641,7 +2585,7 @@ public class ProtocolHandler extends WeakBase implements XDispatchProvider, XDis
 				 CMD_TOOLBAR_DRUCKEN,
 				 CMD_TOOLBAR_DRUCKVORSCHAU,
 				 CMD_SIDEBAR_TOGGLE,
-				 CMD_KI_NEUES_TURNIER                       -> true;
+				 CMD_KI_HILFE                               -> true;
 			case CMD_TOOLBAR_WHATSAPP_TEILNEHMER_POSTEN,
 				 CMD_TOOLBAR_WHATSAPP_SPIELRUNDE_POSTEN,
 				 CMD_TOOLBAR_WHATSAPP_RANGLISTE_POSTEN,
@@ -2669,7 +2613,8 @@ public class ProtocolHandler extends WeakBase implements XDispatchProvider, XDis
 					&& meleeAnmeldungAktiv(ws);
 			case CMD_ANKUENDIGUNG                           -> ts != TurnierSystem.KEIN;
 			// Ein leeres Dokument legt beim Verbinden die Meldeliste aus dem Online-Turnier an.
-			case CMD_PTMONLINE_TURNIER_VERBINDEN            -> true;
+			case CMD_PTMONLINE_TURNIER_VERBINDEN,
+				 CMD_PTMONLINE_ZUGANGSDATEN                 -> true;
 			case CMD_PTMONLINE_VERBINDUNG_TRENNEN,
 				 CMD_PTMONLINE_ANMELDUNGEN_IMPORTIEREN,
 				 CMD_PTMONLINE_ZUORDNUNG_WIEDERHERSTELLEN,

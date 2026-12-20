@@ -30,6 +30,18 @@ import de.petanqueturniermanager.schweizer.spielrunde.SchweizerAbstractSpielrund
  */
 public final class LiveStandQuellen {
 
+    /** Gemeinsames Layout der Schweizer Spielrunden und der Maastrichter-Vorrunden, mit Anwurf-Spalte. */
+    private static final TeamSpielrundenLeser.Layout SCHWEIZER_SPIELRUNDE = new TeamSpielrundenLeser.Layout(
+            SchweizerAbstractSpielrundeSheet.BAHN_NR_SPALTE, SchweizerAbstractSpielrundeSheet.ANWURF_SPALTE,
+            SchweizerAbstractSpielrundeSheet.TEAM_A_SPALTE, SchweizerAbstractSpielrundeSheet.TEAM_B_SPALTE,
+            SchweizerAbstractSpielrundeSheet.ERG_TEAM_A_SPALTE, SchweizerAbstractSpielrundeSheet.ERG_TEAM_B_SPALTE);
+
+    /** Layout der Formule-X-Spielrunden, mit Anwurf-Spalte. */
+    private static final TeamSpielrundenLeser.Layout FORMULEX_SPIELRUNDE = new TeamSpielrundenLeser.Layout(
+            FormuleXAbstractSpielrundeSheet.BAHN_NR_SPALTE, FormuleXAbstractSpielrundeSheet.ANWURF_SPALTE,
+            FormuleXAbstractSpielrundeSheet.TEAM_A_SPALTE, FormuleXAbstractSpielrundeSheet.TEAM_B_SPALTE,
+            FormuleXAbstractSpielrundeSheet.ERG_TEAM_A_SPALTE, FormuleXAbstractSpielrundeSheet.ERG_TEAM_B_SPALTE);
+
     /** Gemeinsames Layout der Schweizer Rangliste und der Maastrichter-Vorrunden-Rangliste. */
     private static final RanglistenBlattLeser.Spalten SCHWEIZER_LAYOUT = new RanglistenBlattLeser.Spalten(
             SchweizerRanglisteSheet.TEAM_NR_SPALTE, SchweizerRanglisteSheet.PLATZ_SPALTE,
@@ -75,7 +87,7 @@ public final class LiveStandQuellen {
 
     private static LiveTurnierStand schweizer(WorkingSpreadsheet ws) throws GenerateException {
         boolean mitBahn = mitBahn(new SchweizerKonfigurationSheet(ws).getSpielrundeSpielbahn());
-        List<List<LivePartie>> runden = new TeamSpielrundenLeser(ws,
+        List<List<LivePartie>> runden = new TeamSpielrundenLeser(ws, SCHWEIZER_SPIELRUNDE,
                 SheetMetadataHelper::schluesselSchweizerSpielrunde, SheetNamen::spielrunde,
                 SchweizerAbstractSpielrundeSheet.ERSTE_DATEN_ZEILE, mitBahn).leseRunden();
         RanglistenBlattLeser rangliste = new RanglistenBlattLeser(SheetMetadataHelper.SCHLUESSEL_SCHWEIZER_RANGLISTE,
@@ -86,6 +98,7 @@ public final class LiveStandQuellen {
     private static LiveTurnierStand formuleX(WorkingSpreadsheet ws) throws GenerateException {
         boolean mitBahn = mitBahn(new FormuleXKonfigurationSheet(ws).getSpielrundeSpielbahn());
         List<List<LivePartie>> runden = new TeamSpielrundenLeser(ws,
+                FORMULEX_SPIELRUNDE,
                 SheetMetadataHelper::schluesselFormuleXSpielrunde, SheetNamen::formulexSpielrunde,
                 FormuleXAbstractSpielrundeSheet.ERSTE_DATEN_ZEILE, mitBahn).leseRunden();
         RanglistenBlattLeser rangliste = new RanglistenBlattLeser(SheetMetadataHelper.SCHLUESSEL_FORMULEX_RANGLISTE,
@@ -100,7 +113,7 @@ public final class LiveStandQuellen {
     private static LiveTurnierStand maastrichter(WorkingSpreadsheet ws) throws GenerateException {
         MaastrichterKonfigurationSheet konfig = new MaastrichterKonfigurationSheet(ws);
         boolean mitBahn = mitBahn(konfig.getSpielrundeSpielbahn());
-        List<List<LivePartie>> vorrunden = new TeamSpielrundenLeser(ws,
+        List<List<LivePartie>> vorrunden = new TeamSpielrundenLeser(ws, SCHWEIZER_SPIELRUNDE,
                 SheetMetadataHelper::schluesselMaastrichterVorrunde, SheetNamen::maastrichterVorrunde,
                 SchweizerAbstractSpielrundeSheet.ERSTE_DATEN_ZEILE, mitBahn).leseRunden();
         List<TurnierbaumLiveLeser.Feld> felder = TurnierbaumLiveLeser.leseFelder(ws,

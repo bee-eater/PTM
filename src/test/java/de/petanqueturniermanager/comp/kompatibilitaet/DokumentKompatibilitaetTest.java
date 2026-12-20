@@ -7,21 +7,43 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import com.sun.star.frame.InfobarType;
+
 import de.petanqueturniermanager.basesheet.meldeliste.NrZellFormel;
+import de.petanqueturniermanager.comp.ProtocolHandler;
 import de.petanqueturniermanager.comp.WorkingSpreadsheet;
 import de.petanqueturniermanager.comp.kompatibilitaet.DokumentKompatibilitaet.Ergebnis;
 import de.petanqueturniermanager.comp.kompatibilitaet.DokumentKompatibilitaet.Status;
+import de.petanqueturniermanager.helper.Infoleiste.Inhalt;
+import de.petanqueturniermanager.helper.Infoleiste.Knopf;
+import de.petanqueturniermanager.helper.i18n.I18n;
 
 class DokumentKompatibilitaetTest {
+
+	@BeforeAll
+	static void sprache() {
+		I18n.initFuerTest(Locale.GERMAN);
+	}
 
 	private static final String UUID = "0b8c1f8e-3c55-4b7a-9d1e-2f6a7c9e1a01";
 	private static final Optional<String> PLUGIN = Optional.of("5.40.0");
 	private static final DokumentMigration NICHT_MIGRIERBAR = schritt("5.40.00", false);
 	private static final DokumentMigration MIGRIERBAR = schritt("5.41.00", true);
+
+	@Test
+	void versionWirdNurOhneOffeneSchritteGeschrieben() {
+		assertThat(DokumentKompatibilitaet.darfVersionSchreiben(Status.KOMPATIBEL)).isTrue();
+		assertThat(DokumentKompatibilitaet.darfVersionSchreiben(Status.MIGRATION_NOETIG))
+				.as("eine vorab angehobene Version ließe die offene Migration für immer aus").isFalse();
+		assertThat(DokumentKompatibilitaet.darfVersionSchreiben(Status.ZU_ALT)).isFalse();
+		assertThat(DokumentKompatibilitaet.darfVersionSchreiben(Status.NEUER_ALS_PLUGIN)).isFalse();
+	}
 
 	@Test
 	void dokumentVorDerGrenzeIstZuAltUndNenntSie() {
@@ -110,10 +132,19 @@ class DokumentKompatibilitaetTest {
 	}
 
 	@Test
-	void meleeStatusZeilenSindDerLetzteUndMigrierbareSchritt() {
+	void meleeStatusZeilenSindMigrierbar() {
+		assertThat(DokumentKompatibilitaet.SCHRITTE).filteredOn(MeleeAnmeldungStatusZeilenEinfuegen.class::isInstance)
+				.singleElement().satisfies(schritt -> {
+					assertThat(schritt.abVersion()).isEqualTo("5.40.53");
+					assertThat(schritt.istMigrierbar()).isTrue();
+				});
+	}
+
+	@Test
+	void anwurfSpalteIstDerLetzteUndMigrierbareSchritt() {
 		assertThat(DokumentKompatibilitaet.SCHRITTE).last().satisfies(schritt -> {
-			assertThat(schritt).isInstanceOf(MeleeAnmeldungStatusZeilenEinfuegen.class);
-			assertThat(schritt.abVersion()).isEqualTo("5.40.53");
+			assertThat(schritt).isInstanceOf(AnwurfSpalteEinfuegen.class);
+			assertThat(schritt.abVersion()).isEqualTo("5.40.56");
 			assertThat(schritt.istMigrierbar()).isTrue();
 		});
 	}
@@ -137,12 +168,29 @@ class DokumentKompatibilitaetTest {
 	@Test
 	void hinweisNurBeiZuAltOderNeuerAlsPlugin() {
 		assertThat(DokumentKompatibilitaetsHinweis
-				.hinweisText(bewerte(Optional.of("5.39.0"), List.of(NICHT_MIGRIERBAR), false))).isPresent();
-		assertThat(DokumentKompatibilitaetsHinweis
-				.hinweisText(bewerte(Optional.of("5.41.0"), List.of(NICHT_MIGRIERBAR), false))).isPresent();
-		assertThat(DokumentKompatibilitaetsHinweis
-				.hinweisText(bewerte(Optional.of("5.40.0"), List.of(NICHT_MIGRIERBAR, MIGRIERBAR), false)))
+				.inhalt(bewerte(Optional.of("5.40.0"), List.of(NICHT_MIGRIERBAR, MIGRIERBAR), false)))
 				.as("Migration läuft still beim nächsten Lauf").isEmpty();
+	}
+
+	@Test
+	void zuAltIstRotOhneSchaltflaeche() {
+		Inhalt inhalt = DokumentKompatibilitaetsHinweis
+				.inhalt(bewerte(Optional.of("5.39.0"), List.of(NICHT_MIGRIERBAR), false)).orElseThrow();
+
+		assertThat(inhalt.typ()).isEqualTo(InfobarType.DANGER);
+		assertThat(inhalt.text()).contains("5.39.0").doesNotContain("{0}");
+		assertThat(inhalt.knoepfe()).as("ein zu altes Dokument lässt sich nicht migrieren").isEmpty();
+	}
+
+	@Test
+	void neuerAlsPluginIstGelbMitAktualisieren() {
+		Inhalt inhalt = DokumentKompatibilitaetsHinweis
+				.inhalt(bewerte(Optional.of("5.41.0"), List.of(NICHT_MIGRIERBAR), false)).orElseThrow();
+
+		assertThat(inhalt.typ()).isEqualTo(InfobarType.WARNING);
+		assertThat(inhalt.text()).contains("5.41.0", PLUGIN.orElseThrow());
+		assertThat(inhalt.knoepfe()).extracting(Knopf::kommando)
+				.containsExactly(ProtocolHandler.PROTOCOL + ProtocolHandler.CMD_DIREKT_AKTUALISIEREN);
 	}
 
 	private static Ergebnis bewerte(Optional<String> dokumentVersion, List<DokumentMigration> schritte,

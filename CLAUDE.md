@@ -310,9 +310,9 @@ Zentrale Stelle: `comp/kompatibilitaet/DokumentKompatibilitaet`. Sie vergleicht 
 **Einstiegspunkte:**
 - `SheetRunner.run()` ruft `stelleAktualisierbarSicher(ws)` vor jeder Änderung auf (vor `updateKonfigurationSheet()` und vor dem Blattschutz-Scope).
 - Geänderte Übersetzung eines Blattnamens (`sheet.name.*`): alten Namen in `AlteBlattnamen.UMBENENNUNGEN` eintragen. Formeln werden mit dem aktuellen Namen aufgebaut; `stelleAktualisierbarSicher` benennt den alten Reiter versionsunabhängig um, Calc zieht die Bezüge mit.
-- `DocumentHelper.setDocErstelltMitVersion()` schreibt nur, wenn `darfVersionSchreiben(ws)` es erlaubt – das schützt auch den Dialog „Version stimmt nicht überein“ (`BaseKonfigurationSheet`).
+- `DocumentHelper.setDocErstelltMitVersion()` schreibt nur, wenn `darfVersionSchreiben(ws)` es erlaubt – also nur bei `KOMPATIBEL`, **nie vor einer offenen Migration** (die angehobene Version ließe sie sonst für immer aus). Das schützt auch den Dialog „Version stimmt nicht überein“ (`BaseKonfigurationSheet`) und den Menüpunkt „Update Dokument Plugin-Version“ (läuft als SheetRunner `PluginVersionAktualisieren`, migriert also zuerst). Nach der Migration schreibt nur `stelleAktualisierbarSicher` über `setDocErstelltMitVersionNachMigration`.
 
-**Aktuelle Schritte:** `TeamUuidUmstellung` (ab `5.40.00`, **nicht migrierbar**): Seit 5.40.00 identifiziert die UUID in der Nr-Zelle ein Team, vorher die Teamnummer. Ältere Dokumente werden bewusst nicht umgestellt, weil ihre Spielrunden über Nummern auf Teams verweisen. `AnzahlBahnenUmbenennung` (ab `5.40.46`, migrierbar): Property „Zeitplan Anzahl Bahnen“ → „Anzahl Bahnen“. `MeleeAnmeldungStatusZeilenEinfuegen` (ab `5.40.53`, migrierbar): fügt in Mêlée-Anmeldung-Blättern oben Status- und Zählerzeile ein (`MeleeAnmeldungStatusZeilen`); altes Layout erkannt an der Überschrift in Zeile 0 / Spalte „Übernommen“.
+**Aktuelle Schritte:** `TeamUuidUmstellung` (ab `5.40.00`, **nicht migrierbar**): Seit 5.40.00 identifiziert die UUID in der Nr-Zelle ein Team, vorher die Teamnummer. Ältere Dokumente werden bewusst nicht umgestellt, weil ihre Spielrunden über Nummern auf Teams verweisen. `AnzahlBahnenUmbenennung` (ab `5.40.46`, migrierbar): Property „Zeitplan Anzahl Bahnen“ → „Anzahl Bahnen“. `MeleeAnmeldungStatusZeilenEinfuegen` (ab `5.40.53`, migrierbar): fügt in Mêlée-Anmeldung-Blättern oben Status- und Zählerzeile ein (`MeleeAnmeldungStatusZeilen`); altes Layout erkannt an der Überschrift in Zeile 0 / Spalte „Übernommen“. `AnwurfSpalteEinfuegen` (ab `5.40.56`, migrierbar): fügt in Spielrunden von Schweizer, Maastrichter-Vorrunden, Formule X und Supermêlée die Anwurf-Spalte vor Team A ein (ausgeblendet); erkannt am Kopf „●“ (`AnwurfSpalte.SYMBOL`). Zieht feste Spaltennummern in `ADDRESS(…)` (Fehlerregeln der Ergebniszellen, Supermêlée-Plus-/Minus-Formeln) nach – Calc passt diese beim Spalteneinfügen nicht an; neue Formeln nutzen `COLUMN($X$1)`.
 
 **Dokumente ohne gespeicherte Version:** Jeder Schritt entscheidet selbst über `istNoetigOhneVersion(ws)` am Inhalt (Team-UUID: nummerierte Meldungen ohne jede UUID). Ohne Merkmal gilt ein Dokument als aktuell – sonst würde ein gerade neu angelegtes Dokument gesperrt. Mit gespeicherter Version entscheidet **nur** die Version, nicht der Inhalt (eine in ein aktuelles Dokument eingefügte nummerierte Liste wird normal übernommen).
 
@@ -321,6 +321,7 @@ Zentrale Stelle: `comp/kompatibilitaet/DokumentKompatibilitaet`. Sie vergleicht 
 2. Bei migrierbaren Schritten `migriere(ws)` implementieren. Muss **idempotent** sein (die Version wird erst nach allen Schritten angehoben) und läuft noch ohne Blattschutz-Scope → selbst über `BlattschutzManager` absichern; blockweise schreiben (`RangeHelper`).
 3. In `DokumentKompatibilitaet.SCHRITTE` eintragen.
 4. Unit-Test in `DokumentKompatibilitaetTest` (UNO-frei über `bewerte(...)`), bei Bedarf UITest nach dem Muster `AltesDokumentUITest`.
+5. Zeile in der Wiki-Tabelle „Wann wird eine Turnierdatei umgestellt?“ (`../Petanque-Turnier-Manager.wiki/Update-und-Version-zuruecksetzen.md`) ergänzen – wird zusätzlich bei jedem Release geprüft (`RELEASE.md`, Schritt 1).
 
 **Versionsvergleich:** ausschließlich über `VersionVergleicher` bzw. `io.github.g00fy2.versioncompare.Version` (`alsVersion`, `istAelterAls` = `isAtLeast(v, ignoreSuffix=true)`, Sortierung über `Version` als `Comparable`). Vorabversionen (`-dev`, `-rc1`) zählen wie ihr Release. Keine eigenen Parser/Comparatoren bauen.
 
@@ -344,6 +345,7 @@ Regeln für jedes Turniersystem sind in `turniersysteme/` dokumentiert:
 | Trip-Tête / Trio | `09_TripTete.md` |
 | Poule-AB | `02_Poule-AB.md` |
 | Formule_X | `08_Formule_X.md` |
+| Anwurf auslosen (systemübergreifend) | `ANWURF.md` |
 
 ### UNO API Strict Rules
 - **NEVER use standard Java casts** for UNO interfaces (e.g., `(XSpreadsheetDocument) doc` is forbidden).

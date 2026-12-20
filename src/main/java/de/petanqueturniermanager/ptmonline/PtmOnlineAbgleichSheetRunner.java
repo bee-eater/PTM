@@ -28,6 +28,7 @@ import de.petanqueturniermanager.ptmonline.RegistrationImportTask.AbgleichErgebn
 import de.petanqueturniermanager.ptmonline.auftrag.AuftragsBestand;
 import de.petanqueturniermanager.ptmonline.dto.ErgebnismeldungenDto;
 import de.petanqueturniermanager.ptmonline.status.Bedeutung;
+import de.petanqueturniermanager.ptmonline.status.Halt;
 import de.petanqueturniermanager.ptmonline.status.Kanal;
 import de.petanqueturniermanager.ptmonline.status.PtmOnlineAktivitaeten;
 import de.petanqueturniermanager.spielerdb.MeldelisteZiel;
@@ -161,11 +162,19 @@ public final class PtmOnlineAbgleichSheetRunner extends SheetRunner implements P
             meldeAutomatischesErgebnis(oid, ergebnis);
         } catch (PtmOnlineDokumentGeforktException e) {
             getLogger().warn("PTM-Online: automatischer Abgleich angehalten, PTM-Online kennt neuere Aufträge", e);
-            PtmOnlineAktivitaeten.angehalten(oid, I18n.get("sidebar.ptmonline.halt.dokument_geforkt"));
+            PtmOnlineAktivitaeten.angehalten(oid, new Halt(I18n.get("sidebar.ptmonline.halt.dokument_geforkt")));
         } catch (InterruptedException e) {
             getLogger().debug("PTM-Online: automatischer Abgleich unterbrochen", e);
             throw verarbeitungAbgebrochen();
         } catch (IOException e) {
+            Optional<PtmOnlineZugriffsfehler> zugriffsfehler = PtmOnlineZugriffsfehler.aus(e);
+            if (zugriffsfehler.isPresent()) {
+                // Kein erneuter Versuch: der Hintergrund hält an und meldet den Grund einmal.
+                getLogger().debug("PTM-Online: automatischer Abgleich – Zugriff verweigert", e);
+                PtmOnlineLiveBeobachter.zugriffVerweigert(getWorkingSpreadsheet().getWorkingSpreadsheetDocument(),
+                        zugriffsfehler.get(), tournamentId, e.getMessage());
+                return;
+            }
             getLogger().info("PTM-Online: Online-Änderungen der Anmeldungen nicht abrufbar, neuer Versuch später", e);
             abrufGescheitert = true;
             PtmOnlineAktivitaeten.gestoert(oid, Kanal.ABRUF, PtmOnlineFehlerText.fuer(e), null, 0);
