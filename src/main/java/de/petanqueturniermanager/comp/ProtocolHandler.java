@@ -174,6 +174,7 @@ import de.petanqueturniermanager.schweizer.spielrunde.SchweizerTurnierTestDaten;
 import de.petanqueturniermanager.schweizer.spielrunde.SchweizerSpielrundeSheetUpdate;
 import de.petanqueturniermanager.schweizer.spielrunde.SchweizerSpielrundeWertungUmschalten;
 import de.petanqueturniermanager.planungsrechner.PlanungsrechnerSheet;
+import de.petanqueturniermanager.training.TrainingBefehle;
 import de.petanqueturniermanager.siegergeld.SiegergeldSheet;
 import de.petanqueturniermanager.formulex.export.FormuleXExportInVerzeichnis;
 import de.petanqueturniermanager.formulex.export.FormuleXFtpUpload;
@@ -253,6 +254,12 @@ public class ProtocolHandler extends WeakBase implements XDispatchProvider, XDis
 	public static final String CMD_EXPORT_FTP_UPLOAD  = "export_ftp_upload";
 	public static final String CMD_SIEGERGELD_BERECHNEN = "siegergeld_berechnen";
 	public static final String CMD_PLANUNGSRECHNER_BERECHNEN = "planungsrechner_berechnen";
+	// Training
+	public static final String CMD_TRAINING_VORBEREITEN = "training_vorbereiten";
+	public static final String CMD_TRAINING_DATEIEN_ERSTELLEN = "training_spielfuehrer_dateien_erstellen";
+	public static final String CMD_TRAINING_DATEIEN_EINLESEN = "training_spielfuehrer_dateien_einlesen";
+	public static final String CMD_TRAINING_NAECHSTE_RUNDE = "training_naechste_runde";
+	public static final String CMD_TRAINING_RUNDE_NEU_AUSLOSEN = "training_runde_neu_auslosen";
 	// SuperMelee
 	public static final String CMD_NEUE_MELDELISTE = "neue_meldeliste";
 	public static final String CMD_UPDATE_MELDELISTE = "update_meldeliste";
@@ -424,6 +431,7 @@ public class ProtocolHandler extends WeakBase implements XDispatchProvider, XDis
 	public static final String CMD_SPIELERDB_IN_MELDELISTE = "spielerdb_in_meldeliste";
 	public static final String CMD_SPIELERDB_VEREINE       = "spielerdb_vereine";
 	public static final String CMD_SPIELERDB_LABELS        = "spielerdb_labels";
+	public static final String CMD_SPIELERDB_MANNSCHAFTEN  = "spielerdb_mannschaften";
 	public static final String CMD_SPIELERDB_ABGLEICH      = "spielerdb_abgleich";
 	public static final String CMD_SPIELERDB_VORLAGE_ERSTELLEN = "spielerdb_vorlage_erstellen";
 	public static final String CMD_SPIELERDB_VORLAGE_ABGLEICH  = "spielerdb_vorlage_abgleich";
@@ -504,6 +512,7 @@ public class ProtocolHandler extends WeakBase implements XDispatchProvider, XDis
 	public static final String CMD_KASKADE_WIKI       = "kaskade_wiki";
 	public static final String CMD_FORMULEX_WIKI      = "formulex_wiki";
 	public static final String CMD_TRIPTETE_WIKI      = "triptete_wiki";
+	public static final String CMD_TRAINING_WIKI      = "training_wiki";
 
 	private static final String WIKI_BASIS_URL =
 			"https://github.com/michaelmassee/Petanque-Turnier-Manager/wiki/";
@@ -519,7 +528,8 @@ public class ProtocolHandler extends WeakBase implements XDispatchProvider, XDis
 			Map.entry(CMD_POULE_WIKI, "Poule-AB"),
 			Map.entry(CMD_KASKADE_WIKI, "Kaskaden-KO"),
 			Map.entry(CMD_FORMULEX_WIKI, "Formule-X"),
-			Map.entry(CMD_TRIPTETE_WIKI, "Trip-Tete"));
+			Map.entry(CMD_TRIPTETE_WIKI, "Trip-Tete"),
+			Map.entry(CMD_TRAINING_WIKI, "Training"));
 
 	/** Ordnet jedem Wiki-Kommando das zugehörige Turniersystem zu. */
 	private static final Map<String, TurnierSystem> WIKI_TURNIERSYSTEM = Map.ofEntries(
@@ -532,7 +542,8 @@ public class ProtocolHandler extends WeakBase implements XDispatchProvider, XDis
 			Map.entry(CMD_POULE_WIKI,        TurnierSystem.POULE),
 			Map.entry(CMD_KASKADE_WIKI,      TurnierSystem.KASKADE),
 			Map.entry(CMD_FORMULEX_WIKI,     TurnierSystem.FORMULEX),
-			Map.entry(CMD_TRIPTETE_WIKI,     TurnierSystem.TRIPTETE));
+			Map.entry(CMD_TRIPTETE_WIKI,     TurnierSystem.TRIPTETE),
+			Map.entry(CMD_TRAINING_WIKI,     TurnierSystem.TRAINING));
 	// Symbolleiste
 	public static final String CMD_TOOLBAR_START                 = "toolbar_start";
 	public static final String CMD_TOOLBAR_WEITER                = "toolbar_weiter";
@@ -1013,6 +1024,14 @@ public class ProtocolHandler extends WeakBase implements XDispatchProvider, XDis
 				new PlanungsrechnerSheet(ws).backUpDocument().start();
 				break;
 			// ------------------------------
+			// Training (Spielführer-Dateien: Ordner-/Dateiauswahl in behandleDialogBefehl, vor der ProcessBox)
+			case CMD_TRAINING_NAECHSTE_RUNDE:
+				TrainingBefehle.naechsteRunde(ws);
+				break;
+			case CMD_TRAINING_RUNDE_NEU_AUSLOSEN:
+				TrainingBefehle.letzteRundeNeuAuslosen(ws);
+				break;
+			// ------------------------------
 			// SuperMelee
 			case CMD_NEUE_MELDELISTE:
 				new MeldeListeSheet_New(ws).testKeinAnderesTurnierVorhanden().start();
@@ -1467,6 +1486,7 @@ public class ProtocolHandler extends WeakBase implements XDispatchProvider, XDis
 			case CMD_KASKADE_WIKI:
 			case CMD_FORMULEX_WIKI:
 			case CMD_TRIPTETE_WIKI:
+			case CMD_TRAINING_WIKI:
 				oeffneBrowserUrl(WIKI_BASIS_URL + WIKI_SLUGS.get(command));
 				break;
 			case CMD_ABBRUCH:
@@ -1564,6 +1584,15 @@ public class ProtocolHandler extends WeakBase implements XDispatchProvider, XDis
 		return true;
 	}
 
+	/** Toolbar „Spieler-DB: Meldungen übernehmen“: im Training in das Blatt „Teilnehmer“, sonst in die Meldeliste. */
+	private static void spielerAusDbUebernehmen(WorkingSpreadsheet ws) throws GenerateException {
+		if (new DocumentPropertiesHelper(ws).getTurnierSystemAusDocument() == TurnierSystem.TRAINING) {
+			TrainingBefehle.gaesteAusSpielerDb(ws);
+		} else {
+			de.petanqueturniermanager.spielerdb.ui.SpielerDbDispatcher.uebernehmenInMeldeliste(ws);
+		}
+	}
+
 	/**
 	 * Behandelt reine Dialog-/Anzeige-Befehle, die keine ProcessBox brauchen.
 	 * Dadurch öffnet sich der jeweilige Dialog im Vordergrund und wird nicht
@@ -1593,15 +1622,32 @@ public class ProtocolHandler extends WeakBase implements XDispatchProvider, XDis
 			case CMD_TOOLBAR_DRUCKVORSCHAU      -> erzeugeWorkingSpreadsheetFuerDispatch()
 					.executeDispatch(".uno:PrintPreview", "_self", 0, new PropertyValue[0]);
 			case CMD_SIDEBAR_TOGGLE            -> toggleSidebar();
+			// Training: Verein und Mannschaften im Dialog wählen, erst danach startet der SheetRunner
+			case CMD_TRAINING_VORBEREITEN       -> TrainingBefehle.trainingstagVorbereiten(
+					erzeugeWorkingSpreadsheetFuerDispatch());
+			// Training: „Nächster Spieltag“ beginnt einen neuen Trainingstag – mit Dialogen, also vor der ProcessBox
+			case CMD_TOOLBAR_NAECHSTER_SPIELTAG -> {
+				var ws = erzeugeWorkingSpreadsheetFuerDispatch();
+				if (new DocumentPropertiesHelper(ws).getTurnierSystemAusDocument() != TurnierSystem.TRAINING) {
+					return false;
+				}
+				ToolbarAktionDispatcher.naechsterSpieltag(ws);
+			}
+			// Training: Ordner- bzw. Dateiauswahl vor der ProcessBox, sonst liegt sie unsichtbar darunter
+			case CMD_TRAINING_DATEIEN_ERSTELLEN -> TrainingBefehle.spielfuehrerDateienErstellen(
+					erzeugeWorkingSpreadsheetFuerDispatch());
+			case CMD_TRAINING_DATEIEN_EINLESEN  -> TrainingBefehle.spielfuehrerDateienEinlesen(
+					erzeugeWorkingSpreadsheetFuerDispatch());
 			// Spieler-DB-Aktionen: alle ohne ProcessBox, damit Dialoge nicht überdeckt werden
 			case CMD_SPIELERDB_OEFFNEN          -> de.petanqueturniermanager.spielerdb.ui.SpielerDbDispatcher
 					.oeffneSpielerVerwaltung(erzeugeWorkingSpreadsheetFuerDispatch());
-			case CMD_SPIELERDB_IN_MELDELISTE    -> de.petanqueturniermanager.spielerdb.ui.SpielerDbDispatcher
-					.uebernehmenInMeldeliste(erzeugeWorkingSpreadsheetFuerDispatch());
+			case CMD_SPIELERDB_IN_MELDELISTE    -> spielerAusDbUebernehmen(erzeugeWorkingSpreadsheetFuerDispatch());
 			case CMD_SPIELERDB_VEREINE          -> de.petanqueturniermanager.spielerdb.ui.SpielerDbDispatcher
 					.oeffneVereinsVerwaltung(erzeugeWorkingSpreadsheetFuerDispatch());
 			case CMD_SPIELERDB_LABELS           -> de.petanqueturniermanager.spielerdb.ui.SpielerDbDispatcher
 					.oeffneLabelVerwaltung(erzeugeWorkingSpreadsheetFuerDispatch());
+			case CMD_SPIELERDB_MANNSCHAFTEN     -> de.petanqueturniermanager.spielerdb.ui.SpielerDbDispatcher
+					.oeffneMannschaftsVerwaltung(erzeugeWorkingSpreadsheetFuerDispatch());
 			case CMD_SPIELERDB_ABGLEICH         -> de.petanqueturniermanager.spielerdb.ui.SpielerDbDispatcher
 					.abgleichMitMeldeliste(erzeugeWorkingSpreadsheetFuerDispatch());
 			case CMD_SPIELERDB_VORLAGE_ERSTELLEN -> de.petanqueturniermanager.spielerdb.ui.SpielerDbDispatcher
@@ -1910,8 +1956,7 @@ public class ProtocolHandler extends WeakBase implements XDispatchProvider, XDis
 			case CMD_WEBSERVER_URL_9  -> oeffneBrowserUrlFuerSlot(8);
 			case CMD_WEBSERVER_URL_10 -> oeffneBrowserUrlFuerSlot(9);
 			case CMD_TURNIER_MODUS -> {
-				var ws = erzeugeWorkingSpreadsheetFuerDispatch();
-				TurnierModus.get().umschalten(ws);
+				TurnierModus.get().umschalten(erzeugeWorkingSpreadsheetFuerDispatch());
 				notifyAllListeners();
 			}
 			default -> { return false; }
@@ -1986,31 +2031,31 @@ public class ProtocolHandler extends WeakBase implements XDispatchProvider, XDis
 			switch (command) {
 			case CMD_KONFIGURATION_TURNIER:
 			case CMD_KONFIGURATION_TURNIER_MENU:
-				new TurnierDialog(ws).createDialog();
+				new TurnierDialog(ws).oeffneDialog();
 				break;
 			case CMD_KONFIGURATION_PTMONLINE:
-				new PtmOnlineKonfigDialog(ws).createDialog();
+				new PtmOnlineKonfigDialog(ws).oeffneDialog();
 				break;
 			case CMD_KONFIGURATION_KOPFFUSSZEILEN:
-				new KopfFusszeilenDialog(ws).createDialog();
+				new KopfFusszeilenDialog(ws).oeffneDialog();
 				break;
 			case CMD_KONFIGURATION_SPIELRUNDE_FOOTER:
-				new SpielrundeFooterDialog(ws).createDialog();
+				new SpielrundeFooterDialog(ws).oeffneDialog();
 				break;
 			case CMD_KONFIGURATION_ZEITPLAN:
-				new ZeitplanDialog(ws).createDialog();
+				new ZeitplanDialog(ws).oeffneDialog();
 				break;
 			case CMD_KONFIGURATION_BAHNEN:
-				new BahnenDialog(ws).createDialog();
+				new BahnenDialog(ws).oeffneDialog();
 				break;
 			case CMD_KONFIGURATION_FARBEN:
-				new FarbenDialog(ws).createDialog();
+				new FarbenDialog(ws).oeffneDialog();
 				break;
 			case CMD_KONFIGURATION_UPDATE_ERSTELLT_MIT_VERSION:
 				new PluginVersionAktualisieren(ws, ts).start();
 				break;
 			case CMD_EXPORT_UPLOAD_KONFIGURATION:
-				new ExportUploadKonfigDialog(ws).createDialog();
+				new ExportUploadKonfigDialog(ws).oeffneDialog();
 				break;
 			default:
 				break;
@@ -2400,6 +2445,10 @@ public class ProtocolHandler extends WeakBase implements XDispatchProvider, XDis
 			case CMD_SIEGERGELD_BERECHNEN                 -> true;
 			// Planungsrechner: eigenständig, unabhängig vom aktiven Turniersystem immer aktiv
 			case CMD_PLANUNGSRECHNER_BERECHNEN              -> true;
+			// Training: Vorbereiten nur in leerem oder Trainings-Dokument, Rest nur im Training
+			case CMD_TRAINING_VORBEREITEN                   -> ts == TurnierSystem.KEIN || ts == TurnierSystem.TRAINING;
+			case CMD_TRAINING_DATEIEN_ERSTELLEN, CMD_TRAINING_DATEIEN_EINLESEN,
+				 CMD_TRAINING_NAECHSTE_RUNDE, CMD_TRAINING_RUNDE_NEU_AUSLOSEN -> ts == TurnierSystem.TRAINING;
 			// SuperMelee: neues Turnier nur wenn keins aktiv
 			case CMD_NEUE_MELDELISTE                        -> ts == TurnierSystem.KEIN;
 			// SuperMelee-Aktionen: nur wenn SuperMelee aktiv
@@ -2519,11 +2568,11 @@ public class ProtocolHandler extends WeakBase implements XDispatchProvider, XDis
 				 CMD_KONFIGURATION_SPIELRUNDE_FOOTER,
 				 CMD_KONFIGURATION_FARBEN,
 				 CMD_KONFIGURATION_TURNIER_STARTSEITE,
-				 CMD_KONFIGURATION_UPDATE_ERSTELLT_MIT_VERSION,
-				 CMD_EXPORT_UPLOAD_KONFIGURATION               -> ts != TurnierSystem.KEIN;
+				 CMD_KONFIGURATION_UPDATE_ERSTELLT_MIT_VERSION -> ts != TurnierSystem.KEIN;
+			case CMD_EXPORT_UPLOAD_KONFIGURATION            -> ts.istTurnier();
 			case CMD_KONFIGURATION_ZEITPLAN                 -> ts == TurnierSystem.SCHWEIZER || ts == TurnierSystem.MAASTRICHTER;
 			case CMD_KONFIGURATION_BAHNEN                   -> BahnenDialog.istVerfuegbar(ts);
-			case CMD_KONFIGURATION_PTMONLINE                -> ts != TurnierSystem.KEIN && ts != TurnierSystem.LIGA;
+			case CMD_KONFIGURATION_PTMONLINE                -> ts.istTurnier() && ts != TurnierSystem.LIGA;
 			case CMD_WEBSERVER_STARTEN                      -> !WebServerManager.get().isLaeuft();
 			case CMD_WEBSERVER_STOPPEN                      -> WebServerManager.get().istOwnerDocument(document);
 			case CMD_WEBSERVER_URL_1  -> WebServerManager.get().hatInstanzFuerSlot(0)
@@ -2579,7 +2628,7 @@ public class ProtocolHandler extends WeakBase implements XDispatchProvider, XDis
 			case CMD_TOOLBAR_ABSCHLUSS    -> ts != TurnierSystem.KEIN
 					&& TurnierSystemToolbarStrategieRegistry.get(ts).hatAbschlussphase();
 			case CMD_TOOLBAR_NAECHSTER_SPIELTAG,
-				 CMD_TOOLBAR_GESAMTRANGLISTE                -> ts.hatMehrereSpielTage();
+				 CMD_TOOLBAR_GESAMTRANGLISTE                -> ts.hatSpieltagLeiste();
 			case CMD_TOOLBAR_NEU_IN_NEUER_DATEI,
 				 CMD_TOOLBAR_OEFFNEN,
 				 CMD_TOOLBAR_DRUCKEN,
@@ -2595,6 +2644,7 @@ public class ProtocolHandler extends WeakBase implements XDispatchProvider, XDis
 			case CMD_SPIELERDB_OEFFNEN,
 				 CMD_SPIELERDB_VEREINE,
 				 CMD_SPIELERDB_LABELS,
+				 CMD_SPIELERDB_MANNSCHAFTEN,
 				 CMD_SPIELERDB_ABGLEICH,
 				 CMD_SPIELERDB_VORLAGE_ERSTELLEN,
 				 CMD_SPIELERDB_VORLAGE_ABGLEICH,
@@ -2643,7 +2693,8 @@ public class ProtocolHandler extends WeakBase implements XDispatchProvider, XDis
 				 CMD_POULE_WIKI,
 				 CMD_KASKADE_WIKI,
 				 CMD_FORMULEX_WIKI,
-				 CMD_TRIPTETE_WIKI -> ts == TurnierSystem.KEIN || WIKI_TURNIERSYSTEM.get(command) == ts;
+				 CMD_TRIPTETE_WIKI,
+				 CMD_TRAINING_WIKI -> ts == TurnierSystem.KEIN || WIKI_TURNIERSYSTEM.get(command) == ts;
 			default -> false;
 			};
 		} catch (Exception e) {

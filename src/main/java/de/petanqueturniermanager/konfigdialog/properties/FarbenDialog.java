@@ -16,7 +16,7 @@ import de.petanqueturniermanager.konfigdialog.ConfigPropertyType;
 /**
  * @author Michael Massee
  */
-public class FarbenDialog extends BasePropertiesDialog {
+public class FarbenDialog extends KonfigurationsBereich {
 
 	static final Logger logger = LogManager.getLogger(FarbenDialog.class);
 
@@ -26,7 +26,7 @@ public class FarbenDialog extends BasePropertiesDialog {
 
 	@Override
 	protected Predicate<ConfigProperty<?>> getKonfigFieldFilter() {
-		return konfigprop -> konfigprop.getType() == ConfigPropertyType.COLOR && !konfigprop.isTabFarbe();
+		return konfigprop -> konfigprop.getType() == ConfigPropertyType.COLOR;
 	}
 
 	@Override

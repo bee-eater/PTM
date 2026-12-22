@@ -8,27 +8,41 @@ import java.sql.Statement;
 import java.sql.Types;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jspecify.annotations.Nullable;
 
+import de.petanqueturniermanager.spielerdb.MannschaftsBahnen;
 import de.petanqueturniermanager.spielerdb.SpielerDbConnection;
 import de.petanqueturniermanager.spielerdb.SpielerDbException;
+import de.petanqueturniermanager.spielerdb.VereinBahnen;
+import de.petanqueturniermanager.spielerdb.VereinDaten;
+import de.petanqueturniermanager.spielerdb.VereinDatenRepository;
+import de.petanqueturniermanager.spielerdb.VereinDatensatz;
+import de.petanqueturniermanager.spielerdb.VereinRepository;
+import de.petanqueturniermanager.spielerdb.VereinsName;
+import de.petanqueturniermanager.spielerdb.VereinsdatenBestand;
+import de.petanqueturniermanager.spielerdb.VereinsmannschaftRepository;
 import de.petanqueturniermanager.spielerdb.importer.ValidierteDaten.ValLabel;
+import de.petanqueturniermanager.spielerdb.importer.ValidierteDaten.ValMannschaft;
 import de.petanqueturniermanager.spielerdb.importer.ValidierteDaten.ValSpieler;
 import de.petanqueturniermanager.spielerdb.importer.ValidierteDaten.ValSpielerLabel;
+import de.petanqueturniermanager.spielerdb.importer.ValidierteDaten.ValSpielerMannschaft;
 import de.petanqueturniermanager.spielerdb.importer.ValidierteDaten.ValVerein;
 import de.petanqueturniermanager.spielerdb.matching.SpielerMatchKeyNormalizer;
 
 /**
  * Apply-Schicht des Imports. Wendet die {@link ValidierteDaten} in einer
- * einzigen Transaktion an. Reihenfolge: Vereine → Labels → Spieler → Junction
- * (FK-Constraints).
+ * einzigen Transaktion an. Reihenfolge: Vereine → Vereinsmannschaften → Vereinsdaten → Labels
+ * → Spieler → Junction → Mannschafts-Zuordnungen (FK-Constraints).
  *
  * <p>Bei {@code dryRun=true} wird die Transaktion am Ende zurückgerollt; die
  * Counts im {@link ImportErgebnis} sind trotzdem korrekt — Vorbereitung für
@@ -40,6 +54,11 @@ import de.petanqueturniermanager.spielerdb.matching.SpielerMatchKeyNormalizer;
  *       über den Namen).</li>
  *   <li>Spieler: SKIP, UPDATE_MERGE (feldweise; Lizenznr nur wenn Ziel leer;
  *       Labels werden gemerged statt ersetzt) oder INSERT_NEU.</li>
+ *   <li>Vereinsmannschaften: Identität über Verein und Name; fehlende werden
+ *       angelegt.</li>
+ *   <li>Mannschafts-Zuordnung: AKTUALISIEREN ersetzt die bisherige Mannschaft,
+ *       sonst bleibt eine vorhandene. Eine Mannschaft aus einem anderen Verein
+ *       als dem des Spielers wird mit Warnung übersprungen.</li>
  * </ul>
  */
 public final class SpielerDbImporter {
@@ -69,9 +88,13 @@ public final class SpielerDbImporter {
             con.setAutoCommit(false);
 
             verarbeiteVereine(con, daten.vereine(), mapping, counter, request.modus());
+            verarbeiteMannschaften(con, daten.mannschaften(), mapping, counter);
+            verarbeiteVereinsdaten(daten, mapping, request.modus());
             verarbeiteLabels(con, daten.labels(), mapping, counter, request.modus());
             verarbeiteSpieler(con, daten.spieler(), mapping, counter, warnungen, request.modus());
             verarbeiteJunction(con, daten.spielerLabels(), mapping, counter, request.modus());
+            verarbeiteMannschaftZuordnungen(con, daten.spielerMannschaften(), mapping, counter, warnungen,
+                    request.modus());
 
             if (request.dryRun()) {
                 con.rollback();
@@ -80,12 +103,12 @@ public final class SpielerDbImporter {
             }
             return counter.zuErgebnis(request.dryRun(), warnungen);
         } catch (SQLException e) {
-            try {
-                con.rollback();
-            } catch (SQLException rb) {
-                logger.warn("Rollback fehlgeschlagen", rb);
-            }
+            rollback(con);
             throw new SpielerDbException("Import fehlgeschlagen", e);
+        } catch (SpielerDbException e) {
+            // ohne Rollback schriebe setAutoCommit(true) im finally den halben Import fest
+            rollback(con);
+            throw e;
         } finally {
             try {
                 con.setAutoCommit(vorigerAutoCommit);
@@ -95,37 +118,121 @@ public final class SpielerDbImporter {
         }
     }
 
+    private static void rollback(Connection con) {
+        try {
+            con.rollback();
+        } catch (SQLException rb) {
+            logger.warn("Rollback fehlgeschlagen", rb);
+        }
+    }
+
     // ---- Vereine -----------------------------------------------------------
 
-    private static void verarbeiteVereine(Connection con, List<ValVerein> vereine,
-            ImportIdMapping mapping, Counter counter, ImportModus modus) throws SQLException {
+    /**
+     * Vereine werden über ihren Namen wiedererkannt ({@link VereinRepository#findByName}), auch wenn sie in der DB noch
+     * unbereinigt (z. B. mit doppeltem Leerzeichen) stehen. Jeder Verein der Datei bekommt einen eigenen DB-Verein:
+     * „Boule-Club: West“ und „Boule-Club West“ haben dieselbe bereinigte Form, bleiben aber getrennt – sonst fielen
+     * ihre Spieler (z. B. je ein „Hans Müller“) stillschweigend zusammen. Deshalb werden zuerst alle Vereine mit
+     * gleichem gespeicherten Wortlaut zugeordnet, danach die übrigen über die bereinigte Form; ein schon vergebener
+     * DB-Verein wird kein zweites Mal genommen. Läuft auf derselben Verbindung, also in der Import-Transaktion.
+     */
+    private void verarbeiteVereine(Connection con, List<ValVerein> vereine,
+            ImportIdMapping mapping, Counter counter, ImportModus modus) throws SQLException, SpielerDbException {
+        VereinZuordnung zuordnung = new VereinZuordnung(con, new VereinRepository(dbConn), vereine, mapping, counter,
+                modus);
+        List<ValVerein> offen = new ArrayList<>();
         for (ValVerein v : vereine) {
-            Optional<Integer> bestehend = findeVereinByName(con, v.name());
-            if (bestehend.isPresent()) {
-                int nr = bestehend.get();
-                if (modus == ImportModus.AKTUALISIEREN) {
-                    aktualisiereVereinName(con, nr, v.name());
-                    counter.vereineAktualisiert++;
-                } else {
-                    counter.vereineUebersprungen++;
-                }
-                mapping.merkeVerein(v.altNr(), nr);
-            } else {
-                int neueNr = insertVerein(con, v.name());
-                counter.vereineEingefuegt++;
-                mapping.merkeVerein(v.altNr(), neueNr);
+            if (!zuordnung.uebernimm(v, zuordnung.repo.findByWortlaut(v.name()))) {
+                offen.add(v);
+            }
+        }
+        for (ValVerein v : offen) {
+            if (!zuordnung.uebernimm(v, zuordnung.repo.findByName(v.name()))) {
+                zuordnung.legeAn(v);
             }
         }
     }
 
-    private static Optional<Integer> findeVereinByName(Connection con, String name) throws SQLException {
-        String sql = "SELECT NR FROM VEREIN WHERE LOWER(NAME) = ?";
-        try (PreparedStatement ps = con.prepareStatement(sql)) {
-            ps.setString(1, name.toLowerCase(Locale.ROOT));
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(rs.getInt(1)) : Optional.empty();
-            }
+    /** Zustand der Vereins-Zuordnung eines Imports: welche DB-Vereine schon vergeben sind. */
+    private static final class VereinZuordnung {
+
+        private final Connection con;
+        private final VereinRepository repo;
+        private final List<ValVerein> vereine;
+        private final ImportIdMapping mapping;
+        private final Counter counter;
+        private final ImportModus modus;
+        private final Set<Integer> vergeben = new HashSet<>();
+
+        VereinZuordnung(Connection con, VereinRepository repo, List<ValVerein> vereine, ImportIdMapping mapping,
+                Counter counter, ImportModus modus) {
+            this.con = con;
+            this.repo = repo;
+            this.vereine = vereine;
+            this.mapping = mapping;
+            this.counter = counter;
+            this.modus = modus;
         }
+
+        /** Ordnet {@code v} dem gefundenen DB-Verein zu, sofern er nicht schon einem anderen Verein gehört. */
+        boolean uebernimm(ValVerein v, Optional<VereinDatensatz> gefunden) throws SQLException, SpielerDbException {
+            Integer nr = gefunden.map(VereinDatensatz::nr).filter(n -> !vergeben.contains(n)).orElse(null);
+            if (nr == null) {
+                return false;
+            }
+            vergeben.add(nr);
+            if (modus == ImportModus.AKTUALISIEREN) {
+                String name = bereinigterName(v.name());
+                if (istNameFrei(name, nr) && !gehoertAnderemDateiVerein(name, v)) {
+                    aktualisiereVereinName(con, nr, name);
+                }
+                counter.vereineAktualisiert++;
+            } else {
+                counter.vereineUebersprungen++;
+            }
+            mapping.merkeVerein(v.altNr(), nr);
+            return true;
+        }
+
+        /**
+         * Legt {@code v} neu an, mit bereinigtem Namen. Ist der schon vergeben oder Name eines anderen Vereins der
+         * Datei, bleibt die Schreibweise der Datei erhalten – so wie beide Vereine in der Quelle nebeneinander standen.
+         */
+        void legeAn(ValVerein v) throws SQLException, SpielerDbException {
+            String name = bereinigterName(v.name());
+            if (repo.findByWortlaut(name).isPresent() || gehoertAnderemDateiVerein(name, v)) {
+                name = v.name().strip();
+            }
+            int neueNr = insertVerein(con, name);
+            vergeben.add(neueNr);
+            counter.vereineEingefuegt++;
+            mapping.merkeVerein(v.altNr(), neueNr);
+        }
+
+        /**
+         * Gehört {@code name} keinem anderen Verein als {@code nr}? Bei Altbeständen wie „Boule-Club: West“ neben
+         * „Boule-Club West“ ist die bereinigte Form des einen der Name des anderen; das Umbenennen verletzte dann die
+         * Eindeutigkeit und bräche den ganzen Import ab. Der Verein behält in dem Fall seinen Namen.
+         */
+        private boolean istNameFrei(String name, int nr) throws SpielerDbException {
+            return repo.findByName(name).map(VereinDatensatz::nr).map(belegt -> belegt == nr).orElse(true);
+        }
+
+        /** Trägt ein anderer Verein der Datei genau diesen Namen? Dann ist er für {@code v} tabu. */
+        private boolean gehoertAnderemDateiVerein(String name, ValVerein v) {
+            String schluessel = SpielerMatchKeyNormalizer.vereinSchluessel(name);
+            return vereine.stream().anyMatch(andere -> andere != v
+                    && SpielerMatchKeyNormalizer.vereinSchluessel(andere.name()).equals(schluessel));
+        }
+    }
+
+    /**
+     * Vereinsnamen kommen wie bei jedem anderen Schreibpfad bereinigt in die DB ({@link VereinsName}). Bliebe dabei
+     * nichts übrig, wird der getrimmte Name übernommen – der Validator hat ihn als nicht leer geprüft.
+     */
+    private static String bereinigterName(String name) {
+        String bereinigt = VereinsName.bereinige(name);
+        return bereinigt.isEmpty() ? name.strip() : bereinigt;
     }
 
     private static int insertVerein(Connection con, String name) throws SQLException {
@@ -150,6 +257,190 @@ public final class SpielerDbImporter {
             ps.setInt(2, nr);
             ps.executeUpdate();
         }
+    }
+
+    // ---- Vereinsdaten ------------------------------------------------------
+
+    /**
+     * Angaben, Logo und Lieblingsbahnen kommen in die DB, wenn dort noch keine stehen oder beim Aktualisieren. Ist der
+     * Bestand vollständig, entfernt „Aktualisieren“ außerdem, was in der Datei fehlt (z. B. ein gelöschtes Logo). Läuft
+     * auf derselben Verbindung, also in der Import-Transaktion.
+     */
+    private void verarbeiteVereinsdaten(ValidierteDaten daten, ImportIdMapping mapping, ImportModus modus)
+            throws SpielerDbException {
+        VereinsdatenBestand bestand = daten.vereinsdaten();
+        boolean ueberschreiben = modus == ImportModus.AKTUALISIEREN;
+        VereinDatenRepository repo = new VereinDatenRepository(dbConn);
+        VereinsmannschaftRepository mannschaftRepo = new VereinsmannschaftRepository(dbConn);
+        if (ueberschreiben && bestand.vollstaendig()) {
+            leereFehlendeVereinsdaten(daten, mapping, repo, mannschaftRepo);
+        }
+        for (VereinDatenRepository.Eintrag eintrag : bestand.daten()) {
+            Integer vereinNr = mapping.neueVereinNr(eintrag.vereinNr());
+            if (vereinNr == null) {
+                continue;
+            }
+            if (ueberschreiben || repo.findDaten(vereinNr).equals(VereinDaten.LEER)) {
+                repo.speichereDaten(vereinNr, eintrag.daten());
+            }
+            if (ueberschreiben || !repo.findBahnen(vereinNr).istAngegeben()) {
+                repo.speichereBahnen(vereinNr, eintrag.bahnen());
+            }
+        }
+        for (MannschaftsBahnen eintrag : bestand.mannschaftsBahnen()) {
+            Integer mannschaftNr = mapping.neueMannschaftNr(eintrag.mannschaftNr());
+            if (mannschaftNr != null
+                    && (ueberschreiben || mannschaftRepo.findLieblingsbahnen(mannschaftNr).isEmpty())) {
+                mannschaftRepo.speichereLieblingsbahnen(mannschaftNr, eintrag.bahnen());
+            }
+        }
+        for (VereinDatenRepository.LogoEintrag eintrag : bestand.logos()) {
+            Integer vereinNr = mapping.neueVereinNr(eintrag.vereinNr());
+            if (vereinNr != null && (ueberschreiben || repo.findLogo(vereinNr).isEmpty())) {
+                repo.speichereLogo(vereinNr, eintrag.logo());
+            }
+        }
+    }
+
+    /**
+     * Leert bei den Vereinen und Mannschaften der Datei, was dort fehlt: Angaben und Bahnen, Logo, Lieblingsbahnen.
+     * Was die Datei enthält, schreibt {@link #verarbeiteVereinsdaten} danach. Ein übersprungenes (ungültiges) Logo
+     * oder übersprungene Lieblingsbahnen fehlen nicht, sondern bleiben unverändert.
+     */
+    private static void leereFehlendeVereinsdaten(ValidierteDaten daten, ImportIdMapping mapping,
+            VereinDatenRepository repo, VereinsmannschaftRepository mannschaftRepo) throws SpielerDbException {
+        VereinsdatenBestand bestand = daten.vereinsdaten();
+        Set<Integer> mitDaten = new HashSet<>();
+        bestand.daten().forEach(e -> mitDaten.add(e.vereinNr()));
+        // übersprungene Angaben stehen in der Datei, fehlen also nicht
+        Set<Integer> mitLogo = new HashSet<>(bestand.logosUebersprungen());
+        bestand.logos().forEach(e -> mitLogo.add(e.vereinNr()));
+        Set<Integer> mitBahnen = new HashSet<>(bestand.bahnenUebersprungen());
+        bestand.mannschaftsBahnen().forEach(e -> mitBahnen.add(e.mannschaftNr()));
+
+        for (ValVerein v : daten.vereine()) {
+            Integer altNr = v.altNr();
+            Integer vereinNr = altNr == null ? null : mapping.neueVereinNr(altNr);
+            if (vereinNr == null) {
+                continue;
+            }
+            if (!mitDaten.contains(altNr)) {
+                repo.speichereDaten(vereinNr, VereinDaten.LEER);
+                repo.speichereBahnen(vereinNr, VereinBahnen.KEINE);
+            }
+            if (!mitLogo.contains(altNr)) {
+                repo.loescheLogo(vereinNr);
+            }
+        }
+        for (ValMannschaft m : daten.mannschaften()) {
+            Integer altNr = m.altNr();
+            Integer mannschaftNr = altNr == null ? null : mapping.neueMannschaftNr(altNr);
+            if (mannschaftNr != null && !mitBahnen.contains(altNr)) {
+                mannschaftRepo.speichereLieblingsbahnen(mannschaftNr, "");
+            }
+        }
+    }
+
+    // ---- Vereinsmannschaften ------------------------------------------------
+
+    private static void verarbeiteMannschaften(Connection con, List<ValMannschaft> mannschaften,
+            ImportIdMapping mapping, Counter counter) throws SQLException {
+        for (ValMannschaft m : mannschaften) {
+            Integer vereinNr = mapping.neueVereinNr(m.altVereinNr());
+            if (vereinNr == null) {
+                counter.mannschaftenUebersprungen++;
+                continue;
+            }
+            Optional<Integer> bestehend = findeMannschaft(con, vereinNr, m.name());
+            if (bestehend.isPresent()) {
+                counter.mannschaftenUebersprungen++;
+                mapping.merkeMannschaft(m.altNr(), bestehend.get());
+            } else {
+                counter.mannschaftenEingefuegt++;
+                mapping.merkeMannschaft(m.altNr(), insertMannschaft(con, vereinNr, m.name()));
+            }
+        }
+    }
+
+    private static Optional<Integer> findeMannschaft(Connection con, int vereinNr, String name) throws SQLException {
+        try (PreparedStatement ps = con.prepareStatement("SELECT NR FROM VEREINSMANNSCHAFT "
+                + "WHERE VEREIN_NR = ? AND JAVA_LOWER(TRIM(NAME)) = JAVA_LOWER(TRIM(?))")) {
+            ps.setInt(1, vereinNr);
+            ps.setString(2, name);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? Optional.of(rs.getInt(1)) : Optional.empty();
+            }
+        }
+    }
+
+    private static int insertMannschaft(Connection con, int vereinNr, String name) throws SQLException {
+        try (PreparedStatement ps = con.prepareStatement(
+                "INSERT INTO VEREINSMANNSCHAFT (VEREIN_NR, NAME) VALUES (?, ?)", Statement.RETURN_GENERATED_KEYS)) {
+            ps.setInt(1, vereinNr);
+            ps.setString(2, name);
+            ps.executeUpdate();
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                if (!keys.next()) {
+                    throw new SQLException("Mannschaft-Insert lieferte keinen Schlüssel");
+                }
+                return keys.getInt(1);
+            }
+        }
+    }
+
+    /**
+     * Schreibt die Mannschafts-Zuordnungen. Beim Aktualisieren ersetzt die Datei die bestehende Zuordnung; eine
+     * ausdrücklich fehlende Mannschaft ({@code altMannschaftNr == null}) entfernt sie. Sonst bleiben bestehende
+     * Zuordnungen unangetastet.
+     */
+    private static void verarbeiteMannschaftZuordnungen(Connection con, List<ValSpielerMannschaft> zuordnungen,
+            ImportIdMapping mapping, Counter counter, List<ImportWarnung> warnungen, ImportModus modus)
+            throws SQLException {
+        boolean aktualisieren = modus == ImportModus.AKTUALISIEREN;
+        String sql = (aktualisieren ? "INSERT OR REPLACE" : "INSERT OR IGNORE")
+                + " INTO SPIELER_MANNSCHAFT (SPIELER_NR, MANNSCHAFT_NR) VALUES (?, ?)";
+        try (PreparedStatement zuordnen = con.prepareStatement(sql);
+                PreparedStatement entfernen = con.prepareStatement(
+                        "DELETE FROM SPIELER_MANNSCHAFT WHERE SPIELER_NR = ?")) {
+            for (ValSpielerMannschaft z : zuordnungen) {
+                Integer sNr = mapping.neueSpielerNr(z.altSpielerNr());
+                if (sNr == null) {
+                    continue;
+                }
+                Integer altMannschaftNr = z.altMannschaftNr();
+                if (altMannschaftNr == null) {
+                    if (aktualisieren) {
+                        entfernen.setInt(1, sNr);
+                        entfernen.executeUpdate();
+                    }
+                    continue;
+                }
+                Integer mNr = mapping.neueMannschaftNr(altMannschaftNr);
+                if (mNr != null) {
+                    ordneZu(zuordnen, sNr, mNr, counter, warnungen);
+                }
+            }
+        }
+    }
+
+    private static void ordneZu(PreparedStatement zuordnen, int sNr, int mNr, Counter counter,
+            List<ImportWarnung> warnungen) throws SQLException {
+        zuordnen.setInt(1, sNr);
+        zuordnen.setInt(2, mNr);
+        try {
+            counter.mannschaftZuordnungen += zuordnen.executeUpdate();
+        } catch (SQLException e) {
+            if (!istMannschaftAusFremdemVerein(e)) {
+                throw e;
+            }
+            logger.debug("Mannschafts-Zuordnung abgelehnt", e);
+            warnungen.add(ImportWarnung.von("mannschaft_fremder_verein", sNr));
+        }
+    }
+
+    private static boolean istMannschaftAusFremdemVerein(SQLException e) {
+        String msg = e.getMessage();
+        return msg != null && msg.contains(SpielerDbConnection.FEHLER_MANNSCHAFT_FREMDER_VEREIN);
     }
 
     // ---- Labels ------------------------------------------------------------
@@ -177,8 +468,8 @@ public final class SpielerDbImporter {
 
     private static Optional<Integer> findeLabelByName(Connection con, String name) throws SQLException {
         try (PreparedStatement ps = con.prepareStatement(
-                "SELECT NR FROM LABEL WHERE LOWER(NAME) = ?")) {
-            ps.setString(1, name.toLowerCase(Locale.ROOT));
+                "SELECT NR FROM LABEL WHERE JAVA_LOWER(NAME) = JAVA_LOWER(?)")) {
+            ps.setString(1, name);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? Optional.of(rs.getInt(1)) : Optional.empty();
             }
@@ -357,9 +648,8 @@ public final class SpielerDbImporter {
         } catch (SQLException e) {
             String msg = e.getMessage() == null ? "" : e.getMessage().toLowerCase(Locale.ROOT);
             if (msg.contains("unique") || msg.contains("constraint")) {
-                String praefix = quellZeile != null ? "Zeile " + quellZeile + ": " : "";
-                warnungen.add(new ImportWarnung(praefix + "Spieler '" + vorname + " " + nachname
-                        + "' konnte nicht eingefügt werden (UNIQUE-Verletzung) — übersprungen"));
+                warnungen.add(ImportWarnung.von("spieler_nicht_eingefuegt", ImportWarnung.zeilenPraefix(quellZeile),
+                        vorname + " " + nachname));
                 return Optional.empty();
             }
             throw e;
@@ -377,11 +667,8 @@ public final class SpielerDbImporter {
             neueLizenz = s.lizenznr();
         } else if (s.lizenznr() != null && !s.lizenznr().isEmpty()
                 && !s.lizenznr().equals(db.lizenznr())) {
-            String praefix = s.quellZeile() != null ? "Zeile " + s.quellZeile() + ": " : "";
-            warnungen.add(new ImportWarnung(praefix
-                    + "Lizenznummer für '" + s.vorname() + " " + s.nachname()
-                    + "' bleibt erhalten (DB: '" + db.lizenznr()
-                    + "', Import: '" + s.lizenznr() + "')"));
+            warnungen.add(ImportWarnung.von("lizenz_bleibt", ImportWarnung.zeilenPraefix(s.quellZeile()),
+                    s.vorname() + " " + s.nachname(), Objects.toString(db.lizenznr(), ""), s.lizenznr()));
         }
 
         try (PreparedStatement ps = con.prepareStatement(
@@ -448,12 +735,16 @@ public final class SpielerDbImporter {
         int labelsAktualisiert;
         int labelsUebersprungen;
         int junctionEingefuegt;
+        int mannschaftenEingefuegt;
+        int mannschaftenUebersprungen;
+        int mannschaftZuordnungen;
 
         ImportErgebnis zuErgebnis(boolean dryRun, List<ImportWarnung> warnungen) {
             return new ImportErgebnis(spielerEingefuegt, spielerAktualisiert, spielerUebersprungen,
                     vereineEingefuegt, vereineAktualisiert, vereineUebersprungen,
                     labelsEingefuegt, labelsAktualisiert, labelsUebersprungen,
-                    junctionEingefuegt, dryRun, warnungen);
+                    junctionEingefuegt, mannschaftenEingefuegt, mannschaftenUebersprungen,
+                    mannschaftZuordnungen, dryRun, warnungen);
         }
     }
 }

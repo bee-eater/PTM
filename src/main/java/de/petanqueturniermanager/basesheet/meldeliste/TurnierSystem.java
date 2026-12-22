@@ -15,7 +15,8 @@ public enum TurnierSystem {
 	POULE(7, "enum.turniersystem.poule"),
 	KASKADE(8, "enum.turniersystem.kaskade"),
 	FORMULEX(9, "enum.turniersystem.formulex"),
-	TRIPTETE(10, "enum.turniersystem.triptete");
+	TRIPTETE(10, "enum.turniersystem.triptete"),
+	TRAINING(11, "enum.turniersystem.training");
 
 	private final String i18nKey;
 	private final int id;
@@ -40,6 +41,22 @@ public enum TurnierSystem {
 
 	public boolean hatMehrereSpielTage() {
 		return this == SUPERMELEE;
+	}
+
+	/**
+	 * Systeme mit der Spieltag-Leiste („Nächster Spieltag“): Supermêlée mit mehreren Spieltagen und das Training, bei
+	 * dem „Nächster Spieltag“ einen neuen Trainingstag beginnt.
+	 */
+	public boolean hatSpieltagLeiste() {
+		return this == SUPERMELEE || this == TRAINING;
+	}
+
+	/**
+	 * @return {@code true} für echte Turniere; {@code false} für kein Turnier und für das Training, das weder
+	 *         Export noch PTM-Online kennt
+	 */
+	public boolean istTurnier() {
+		return this != KEIN && this != TRAINING;
 	}
 
 	public static TurnierSystem findById(int id) {

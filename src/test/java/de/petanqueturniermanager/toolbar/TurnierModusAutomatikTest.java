@@ -24,6 +24,11 @@ class TurnierModusAutomatikTest {
     }
 
     @Test
+    void auchFuerTraining() {
+        assertThat(TurnierModus.sollAutomatischAktivieren(true, TurnierSystem.TRAINING, false)).isTrue();
+    }
+
+    @Test
     void nichtWennBereitsAktiv() {
         assertThat(TurnierModus.sollAutomatischAktivieren(true, TurnierSystem.SCHWEIZER, true)).isFalse();
     }

@@ -248,6 +248,22 @@ final class UnoControlsHelper {
         }
     }
 
+    /**
+     * Macht einen Button zum Standard-Button des Dialogs: Enter löst ihn aus, auch wenn
+     * der Fokus im Suchfeld oder in einer Liste steht (VCL reicht RETURN dorthin weiter).
+     */
+    void alsStandardButton(String name) {
+        XControl ctrl = xcc.getControl(name);
+        if (ctrl == null) {
+            return;
+        }
+        try {
+            Lo.qi(XPropertySet.class, ctrl.getModel()).setPropertyValue("DefaultButton", Boolean.TRUE);
+        } catch (com.sun.star.uno.Exception e) {
+            logger.warn("DefaultButton konnte nicht gesetzt werden für '{}': {}", name, e.getMessage());
+        }
+    }
+
     /** Blendet ein Control ein oder aus (wirkt auch vor dem Anzeigen des Dialogs). */
     void sichtbar(String name, boolean sichtbar) {
         XControl ctrl = xcc.getControl(name);
@@ -282,6 +298,19 @@ final class UnoControlsHelper {
             Lo.qi(XPropertySet.class, ctrl.getModel()).setPropertyValue("TextColor", rgb);
         } catch (com.sun.star.uno.Exception e) {
             logger.warn("TextColor konnte nicht gesetzt werden für '{}': {}", name, e.getMessage());
+        }
+    }
+
+    /** Hintergrundfarbe eines Controls; {@code rgb < 0} setzt sie auf „automatisch“ zurück. */
+    void hintergrundFarbe(String name, int rgb) {
+        XControl ctrl = xcc.getControl(name);
+        if (ctrl == null) {
+            return;
+        }
+        try {
+            Lo.qi(XPropertySet.class, ctrl.getModel()).setPropertyValue("BackgroundColor", rgb);
+        } catch (com.sun.star.uno.Exception e) {
+            logger.warn("BackgroundColor konnte nicht gesetzt werden für '{}': {}", name, e.getMessage());
         }
     }
 
@@ -353,6 +382,14 @@ final class UnoControlsHelper {
         }
         if (items.length > 0) {
             lb.addItems(items, (short) 0);
+        }
+    }
+
+    /** Wählt den Eintrag {@code index} einer Single-Select-ListBox aus. */
+    void waehleIndex(String name, short index) {
+        XListBox lb = listBox(name);
+        if (lb != null && index >= 0 && index < lb.getItemCount()) {
+            lb.selectItemPos(index, true);
         }
     }
 

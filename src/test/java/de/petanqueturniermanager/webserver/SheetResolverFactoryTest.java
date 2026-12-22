@@ -71,6 +71,21 @@ class SheetResolverFactoryTest {
     }
 
     @Test
+    void trainingZeigtDieHoechsteRundeAlsEigenenEintragUndAlsAktuelleSpielrunde() {
+        assertThat(SheetResolverFactory.sheetTypenFuer(TurnierSystem.TRAINING)).contains("TRAINING_RUNDE");
+        assertThat(SheetResolverFactory.sheetTypenFuer(TurnierSystem.SCHWEIZER)).doesNotContain("TRAINING_RUNDE");
+        assertThat(SheetResolverFactory.erstellen("TRAINING_RUNDE"))
+                .isInstanceOfSatisfying(MetadatenPrefixSheetResolver.class, resolver -> assertThat(
+                        resolver.schluesselPrefixFuerTest())
+                        .isEqualTo(SheetMetadataHelper.SCHLUESSEL_TRAINING_RUNDE_PREFIX));
+        var spielrunde = (AktivesSystemSheetResolver) SheetResolverFactory.erstellen("AKTUELLE_SPIELRUNDE");
+        assertThat(spielrunde.delegateFuerTest(TurnierSystem.TRAINING))
+                .isInstanceOfSatisfying(MetadatenPrefixSheetResolver.class, delegate -> assertThat(
+                        delegate.schluesselPrefixFuerTest())
+                        .isEqualTo(SheetMetadataHelper.SCHLUESSEL_TRAINING_RUNDE_PREFIX));
+    }
+
+    @Test
     void unbekannterWertWirdZuStatischemSheetNamen() {
         assertThat(SheetResolverFactory.erstellen("Mein eigenes Blatt"))
                 .isInstanceOf(StaticSheetResolver.class);

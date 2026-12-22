@@ -109,6 +109,11 @@ public enum SheetGruppe {
             "__PTM_FORME_KO_GRUPPE__"
     )),
 
+    TRAINING("enum.turniersystem.training", List.of(
+            "__PTM_TRAINING_TEILNEHMER__",
+            "__PTM_TRAINING_RUNDE_"
+    )),
+
     ALLGEMEIN("sidebar.sheets.gruppe.allgemein", List.of(
             "__PTM_TEILNEHMER__"
     ));

@@ -17,6 +17,8 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 
+import org.jspecify.annotations.Nullable;
+
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonSyntaxException;
@@ -61,6 +63,7 @@ public class GlobalProperties {
 	private static final String INCLUDE_BETA_VERSIONS_PROP = "auto.update.include.beta.versions";
 	private static final String AUTO_TURNIER_MODUS_PROP = "auto.turnier.modus";
 	private static final String UPDATE_SKIP_VERSION_PROP = "auto.update.skip.version";
+	private static final String MEIN_VEREIN_PROP = "mein.verein";
 	private static final String PROZESSBOX_AUTOMATISCH_ANZEIGEN_PROP = "prozessbox.automatisch.anzeigen";
 	private static final String PROZESSBOX_AUTOMATISCH_SCHLIESSEN_PROP = "prozessbox.automatisch.schliessen";
 	private static final String PERFORMANCE_LOGGING_PROP = "performance.logging";
@@ -193,6 +196,9 @@ public class GlobalProperties {
 
 	// zentrale Runtime-Map
 	private static final ConcurrentHashMap<String, String> propMap = new ConcurrentHashMap<>();
+
+	/** Siehe {@link #setMeinVereinFuerTest(String)}. */
+	private static volatile @Nullable String meinVereinFuerTest;
 
 	private static volatile GlobalProperties instance = null;
 
@@ -1293,6 +1299,28 @@ public class GlobalProperties {
 
 	public void setUpdateSkipVersion(String versionTag) {
 		propMap.put(UPDATE_SKIP_VERSION_PROP, versionTag);
+		speichernDatei();
+	}
+
+	/**
+	 * Name des eigenen Vereins aus der Spieler-DB („Mein Verein“), Vorbelegung bei Training-Start, Spieler erfassen
+	 * und Vereinsmannschaften; leer, wenn keiner eingetragen ist.
+	 */
+	public String getMeinVerein() {
+		String ueberschrieben = meinVereinFuerTest;
+		return ueberschrieben != null ? ueberschrieben : propMap.getOrDefault(MEIN_VEREIN_PROP, "").strip();
+	}
+
+	/**
+	 * Überschreibt „Mein Verein“ nur im Speicher dieser JVM, ohne zu speichern; {@code null} hebt das auf. Für
+	 * UITests, die sonst den Verein und dessen Vorgaben aus den Einstellungen des Entwicklers erbten.
+	 */
+	public static void setMeinVereinFuerTest(@Nullable String vereinName) {
+		meinVereinFuerTest = vereinName;
+	}
+
+	public void setMeinVerein(String vereinName) {
+		propMap.put(MEIN_VEREIN_PROP, vereinName.strip());
 		speichernDatei();
 	}
 

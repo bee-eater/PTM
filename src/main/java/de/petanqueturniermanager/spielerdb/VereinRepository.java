@@ -7,11 +7,12 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 /**
- * CRUD für {@link VereinDatensatz}. Eingabe-Namen werden konsistent getrimmt;
- * Lookup ist case-insensitiv.
+ * CRUD für {@link VereinDatensatz}. Neue und umbenannte Namen werden bereinigt
+ * ({@link VereinsName}); Lookup ist case-insensitiv.
  */
 public final class VereinRepository {
 
@@ -35,21 +36,55 @@ public final class VereinRepository {
         }
     }
 
-    /** Case-insensitiver, getrimmter Lookup. */
+    /**
+     * Case-insensitiver Lookup in drei Stufen, die erste passende gewinnt (siehe {@link #waehle}). Alle Pfade, die
+     * einen Vereinsnamen auflösen – auch die Optionsseite „Mein Verein“ auf ihrer geladenen Liste –, nutzen dieselbe
+     * Regel, damit Anzeige und Speichern denselben Verein treffen.
+     */
     public Optional<VereinDatensatz> findByName(String name) throws SpielerDbException {
-        String norm = name.strip();
-        String sql = "SELECT NR, NAME FROM VEREIN WHERE JAVA_LOWER(NAME) = JAVA_LOWER(?)";
-        try (PreparedStatement ps = connection.prepareStatement(sql)) {
-            ps.setString(1, norm);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    return Optional.of(new VereinDatensatz(rs.getInt("NR"), rs.getString("NAME")));
-                }
-                return Optional.empty();
-            }
-        } catch (SQLException e) {
-            throw new SpielerDbException("Verein-Lookup fehlgeschlagen: " + name, e);
+        return waehle(findAll(), name);
+    }
+
+    /** Nur Stufe 1 von {@link #waehle}: gespeicherter Wortlaut (getrimmt, ohne Groß-/Kleinschreibung). */
+    public Optional<VereinDatensatz> findByWortlaut(String name) throws SpielerDbException {
+        return findeGleich(findAll(), name.strip());
+    }
+
+    /**
+     * Wählt aus {@code vereine} den Verein zu {@code name}, case-insensitiv in drei Stufen, die erste passende gewinnt:
+     * <ol>
+     * <li>gespeicherter Wortlaut (getrimmt) – so bleibt „Boule-Club: West“ bei sich, auch wenn es daneben „Boule-Club
+     * West“ gibt, dessen Name die bereinigte Form von „Boule-Club: West“ ist;</li>
+     * <li>bereinigter Name ({@link VereinsName}) als gespeicherter Wortlaut;</li>
+     * <li>bereinigte Form gespeicherter Altnamen (z. B. „Boule  Club“ mit doppeltem Leerzeichen); bei mehreren der
+     * erste in der Reihenfolge von {@link #findAll}.</li>
+     * </ol>
+     */
+    public static Optional<VereinDatensatz> waehle(List<VereinDatensatz> vereine, String name) {
+        Optional<VereinDatensatz> wortlaut = findeGleich(vereine, name.strip());
+        if (wortlaut.isPresent()) {
+            return wortlaut;
         }
+        String bereinigt = VereinsName.bereinige(name);
+        if (bereinigt.isEmpty()) {
+            return Optional.empty();
+        }
+        Optional<VereinDatensatz> exakt = findeGleich(vereine, bereinigt);
+        if (exakt.isPresent()) {
+            return exakt;
+        }
+        String gesucht = bereinigt.toLowerCase(Locale.ROOT);
+        return vereine.stream()
+                .filter(v -> VereinsName.bereinige(v.name()).toLowerCase(Locale.ROOT).equals(gesucht))
+                .findFirst();
+    }
+
+    private static Optional<VereinDatensatz> findeGleich(List<VereinDatensatz> vereine, String name) {
+        if (name.isEmpty()) {
+            return Optional.empty();
+        }
+        String gesucht = name.toLowerCase(Locale.ROOT);
+        return vereine.stream().filter(v -> v.name().toLowerCase(Locale.ROOT).equals(gesucht)).findFirst();
     }
 
     public Optional<VereinDatensatz> findById(int nr) throws SpielerDbException {
@@ -68,11 +103,11 @@ public final class VereinRepository {
     }
 
     /**
-     * Insert mit getrimmtem Namen. Wirft {@link DuplikatException}, wenn der
+     * Insert mit bereinigtem Namen ({@link VereinsName}). Wirft {@link DuplikatException}, wenn der
      * Name (case-insensitiv) bereits existiert.
      */
     public VereinDatensatz insert(String name) throws SpielerDbException {
-        String norm = name.strip();
+        String norm = VereinsName.bereinige(name);
         if (norm.isEmpty()) {
             throw new SpielerDbException("Vereinsname darf nicht leer sein");
         }
@@ -87,15 +122,16 @@ public final class VereinRepository {
                 throw new SpielerDbException("Insert lieferte keinen Schlüssel");
             }
         } catch (SQLException e) {
-            if (istUniqueVerletzung(e)) {
+            if (SqliteFehler.istUniqueVerletzung(e)) {
                 throw new DuplikatException("Verein existiert bereits: " + norm, e);
             }
             throw new SpielerDbException("Verein-Insert fehlgeschlagen: " + norm, e);
         }
     }
 
+    /** Benennt um; der neue Name wird bereinigt ({@link VereinsName}). */
     public void update(int nr, String neuerName) throws SpielerDbException {
-        String norm = neuerName.strip();
+        String norm = VereinsName.bereinige(neuerName);
         if (norm.isEmpty()) {
             throw new SpielerDbException("Vereinsname darf nicht leer sein");
         }
@@ -108,7 +144,7 @@ public final class VereinRepository {
                 throw new SpielerDbException("Verein nicht gefunden: nr=" + nr);
             }
         } catch (SQLException e) {
-            if (istUniqueVerletzung(e)) {
+            if (SqliteFehler.istUniqueVerletzung(e)) {
                 throw new DuplikatException("Verein existiert bereits: " + norm, e);
             }
             throw new SpielerDbException("Verein-Update fehlgeschlagen: nr=" + nr, e);
@@ -117,7 +153,7 @@ public final class VereinRepository {
 
     /**
      * Löscht einen Verein. Schlägt mit {@link InBenutzungException} fehl,
-     * wenn noch Spieler zugeordnet sind (FK ON DELETE RESTRICT).
+     * wenn noch Spieler oder Vereinsmannschaften zugeordnet sind (FK ON DELETE RESTRICT).
      */
     public void delete(int nr) throws SpielerDbException {
         String sql = "DELETE FROM VEREIN WHERE NR = ?";
@@ -128,8 +164,8 @@ public final class VereinRepository {
                 throw new SpielerDbException("Verein nicht gefunden: nr=" + nr);
             }
         } catch (SQLException e) {
-            if (istFkVerletzung(e)) {
-                throw new InBenutzungException("Verein wird noch von Spielern verwendet: nr=" + nr, e);
+            if (SqliteFehler.istFkVerletzung(e)) {
+                throw new InBenutzungException("Verein wird noch von Spielern oder Mannschaften verwendet: nr=" + nr, e);
             }
             throw new SpielerDbException("Verein-Delete fehlgeschlagen: nr=" + nr, e);
         }
@@ -137,47 +173,23 @@ public final class VereinRepository {
 
     /** Anzahl Spieler, die diesem Verein zugeordnet sind. */
     public int countSpieler(int vereinNr) throws SpielerDbException {
-        String sql = "SELECT COUNT(*) FROM SPIELER WHERE VEREIN_NR = ?";
+        return zaehle("SELECT COUNT(*) FROM SPIELER WHERE VEREIN_NR = ?", vereinNr, "Spieler");
+    }
+
+    /** Anzahl Vereinsmannschaften dieses Vereins. */
+    public int countMannschaften(int vereinNr) throws SpielerDbException {
+        return zaehle("SELECT COUNT(*) FROM VEREINSMANNSCHAFT WHERE VEREIN_NR = ?", vereinNr, "Mannschaften");
+    }
+
+    private int zaehle(String sql, int vereinNr, String was) throws SpielerDbException {
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setInt(1, vereinNr);
             try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    return rs.getInt(1);
-                }
-                return 0;
+                return rs.next() ? rs.getInt(1) : 0;
             }
         } catch (SQLException e) {
-            throw new SpielerDbException("Spieler-Count fehlgeschlagen: vereinNr=" + vereinNr, e);
+            throw new SpielerDbException(was + "-Count fehlgeschlagen: vereinNr=" + vereinNr, e);
         }
-    }
-
-    private static boolean istUniqueVerletzung(SQLException e) {
-        String raw = e.getMessage();
-        if (raw == null) {
-            return false;
-        }
-        String msg = raw.toLowerCase(java.util.Locale.ROOT);
-        // SQLite: "[SQLITE_CONSTRAINT_UNIQUE] ... UNIQUE constraint failed: ..."
-        if (msg.contains("unique constraint failed") || msg.contains("sqlite_constraint_unique")) {
-            return true;
-        }
-        // Generischer 23xxx-Constraint-State (HSQLDB / sonstige) als Fallback.
-        String state = e.getSQLState();
-        return state != null && state.startsWith("23");
-    }
-
-    private static boolean istFkVerletzung(SQLException e) {
-        String raw = e.getMessage();
-        if (raw == null) {
-            return false;
-        }
-        String msg = raw.toLowerCase(java.util.Locale.ROOT);
-        if (msg.contains("foreign key constraint failed") || msg.contains("sqlite_constraint_foreignkey")) {
-            return true;
-        }
-        String state = e.getSQLState();
-        return state != null && state.startsWith("23")
-                && (msg.contains("foreign") || msg.contains("integrity"));
     }
 
     /** Name (case-insensitiv) ist bereits vergeben. */
@@ -188,7 +200,7 @@ public final class VereinRepository {
         }
     }
 
-    /** Verein hat noch zugeordnete Spieler (RESTRICT). */
+    /** Verein hat noch zugeordnete Spieler oder Mannschaften (RESTRICT). */
     public static final class InBenutzungException extends SpielerDbException {
         private static final long serialVersionUID = 1L;
         public InBenutzungException(String message, Throwable cause) {

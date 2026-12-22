@@ -58,6 +58,12 @@ public class SheetMetadataHelper {
     public static final String SCHLUESSEL_SIEGERGELD = "__PTM_SIEGERGELD__";
     public static final String SCHLUESSEL_PLANUNGSRECHNER = "__PTM_PLANUNGSRECHNER__";
 
+    // ── Konstanten: Training ──────────────────────────────────────────────────
+
+    public static final String SCHLUESSEL_TRAINING_TEILNEHMER = "__PTM_TRAINING_TEILNEHMER__";
+    /** Präfix der Rundenblätter des Trainings: {@code __PTM_TRAINING_RUNDE_3__}. */
+    public static final String SCHLUESSEL_TRAINING_RUNDE_PREFIX = "__PTM_TRAINING_RUNDE_";
+
     // ── Konstanten: bereits vorhanden ────────────────────────────────────────
 
     public static final String SCHLUESSEL_SPIELTAG_RANGLISTE_PREFIX = "__PTM_SPIELTAG_";
@@ -240,6 +246,10 @@ public class SheetMetadataHelper {
 
     public static String schluesselSchweizerSpielrunde(int rundeNr) {
         return SCHLUESSEL_SCHWEIZER_SPIELRUNDE_PREFIX + rundeNr + SCHLUESSEL_SUFFIX;
+    }
+
+    public static String schluesselTrainingRunde(int rundeNr) {
+        return SCHLUESSEL_TRAINING_RUNDE_PREFIX + rundeNr + SCHLUESSEL_SUFFIX;
     }
 
     public static String schluesselFormuleXSpielrunde(int rundeNr) {

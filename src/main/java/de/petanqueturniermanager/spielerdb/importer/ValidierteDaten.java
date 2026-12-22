@@ -4,6 +4,8 @@ import java.util.List;
 
 import org.jspecify.annotations.Nullable;
 
+import de.petanqueturniermanager.spielerdb.VereinsdatenBestand;
+
 /**
  * Ergebnis der Validierungs-Stufe: Pflichtfelder garantiert, Junction-Refs
  * konsistent (oder bereits ausgefiltert mit Warnung). Wird vom Importer
@@ -14,6 +16,9 @@ public record ValidierteDaten(
         List<ValVerein> vereine,
         List<ValLabel> labels,
         List<ValSpielerLabel> spielerLabels,
+        List<ValMannschaft> mannschaften,
+        List<ValSpielerMannschaft> spielerMannschaften,
+        VereinsdatenBestand vereinsdaten,
         List<ImportWarnung> warnungen) {
 
     public ValidierteDaten {
@@ -21,6 +26,8 @@ public record ValidierteDaten(
         vereine = List.copyOf(vereine);
         labels = List.copyOf(labels);
         spielerLabels = List.copyOf(spielerLabels);
+        mannschaften = List.copyOf(mannschaften);
+        spielerMannschaften = List.copyOf(spielerMannschaften);
         warnungen = List.copyOf(warnungen);
     }
 
@@ -51,4 +58,10 @@ public record ValidierteDaten(
     public record ValLabel(@Nullable Integer altNr, String name) { }
 
     public record ValSpielerLabel(int altSpielerNr, int altLabelNr) { }
+
+    /** Vereinsmannschaft mit alter NR und alter Vereins-NR aus der Datei. */
+    public record ValMannschaft(@Nullable Integer altNr, int altVereinNr, String name) { }
+
+    /** {@code altMannschaftNr == null}: Spieler ist in der Quelle ausdrücklich ohne Mannschaft. */
+    public record ValSpielerMannschaft(int altSpielerNr, @Nullable Integer altMannschaftNr) { }
 }

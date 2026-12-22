@@ -33,6 +33,7 @@ import de.petanqueturniermanager.konfigdialog.SpielrundeFooterConfigProperty;
 import de.petanqueturniermanager.konfigdialog.SheetAuswahlConfigProperty;
 import de.petanqueturniermanager.helper.i18n.I18n;
 import de.petanqueturniermanager.ptmonline.ErgebnisFreigabe;
+import de.petanqueturniermanager.spielerdb.MeinVereinVorgaben;
 
 /**
  * @author Michael Massee
@@ -124,6 +125,19 @@ public abstract class BasePropertiesSpalte implements IPropertiesSpalte {
 	}
 
 	protected static void ADDBaseProp(List<ConfigProperty<?>> KONFIG_PROPERTIES, boolean mitRangliste) {
+		addBaseProps(KONFIG_PROPERTIES, mitRangliste, true);
+	}
+
+	/**
+	 * Grund-Einstellungen für das Training: ohne Ranglisten-Farben und ohne „Teilnehmer je Spalte“ und
+	 * „Meldeliste sortieren“ – das Training hat weder Meldeliste noch die mehrspaltige Teilnehmerliste der Turniere.
+	 */
+	protected static void ADDBasePropOhneTurnierListen(List<ConfigProperty<?>> KONFIG_PROPERTIES) {
+		addBaseProps(KONFIG_PROPERTIES, false, false);
+	}
+
+	private static void addBaseProps(List<ConfigProperty<?>> KONFIG_PROPERTIES, boolean mitRangliste,
+			boolean mitTurnierListen) {
 
 		KONFIG_PROPERTIES.add(HeaderFooterConfigProperty.from(KONFIG_PROP_FUSSZEILE_LINKS)
 				.setDescription("config.desc.footer.links"));
@@ -168,13 +182,20 @@ public abstract class BasePropertiesSpalte implements IPropertiesSpalte {
 					.setDescription("config.desc.rangliste.header"));
 		}
 
+		if (mitTurnierListen) {
+			addTurnierListenProps(KONFIG_PROPERTIES);
+		}
+
+	}
+
+	private static void addTurnierListenProps(List<ConfigProperty<?>> KONFIG_PROPERTIES) {
 		KONFIG_PROPERTIES.add(ConfigProperty.from(ConfigPropertyType.INTEGER, KONFIG_PROP_ANZ_TEILNEHMER_IN_SPALTE)
 				.setDefaultVal(DEFAULT_ANZ_TEILNEHMER_IN_SPALTE)
 				.setDescription("config.desc.teilnehmer.anzahl.spalte")
 				.setShortDescription("config.label.teilnehmer.anzahl.spalte"));
 
-		// Jedes System hat eine Meldeliste (anders als Checkin-/Teilnehmerliste), daher hier statt
-		// als eigene addXProp()-Methode direkt in ADDBaseProp. Default NUMMER. Achtung: vor
+		// Jedes Turniersystem hat eine Meldeliste (anders als Checkin-/Teilnehmerliste), daher Teil von
+		// ADDBaseProp; nur das Training lässt sie weg. Default NUMMER. Achtung: vor
 		// Einführung dieser Option endete updateMeldungenNr() für alle Systeme außer Liga
 		// unbedingt mit einer Sortierung nach Name – der Default NUMMER ist somit eine bewusste
 		// Verhaltensänderung, kein unverändertes Altverhalten.
@@ -186,22 +207,6 @@ public abstract class BasePropertiesSpalte implements IPropertiesSpalte {
 				.addAuswahl(TeilnehmerListeSortModus.NUMMER.getKey(), I18n.get("config.teilnehmer.sort.nummer"))
 				.addAuswahl(TeilnehmerListeSortModus.NAME.getKey(), I18n.get("config.teilnehmer.sort.name"))
 				.addAuswahl(TeilnehmerListeSortModus.TEAMNAME.getKey(), I18n.get("config.teilnehmer.sort.teamname")));
-
-		KONFIG_PROPERTIES.add(ConfigProperty.from(ConfigPropertyType.COLOR, KONFIG_PROP_TAB_COLOR_MELDELISTE)
-				.setDefaultVal(SheetTabFarben.MELDELISTE)
-				.setDescription("config.desc.tab.farbe.meldeliste").tabFarbe());
-		KONFIG_PROPERTIES.add(ConfigProperty.from(ConfigPropertyType.COLOR, KONFIG_PROP_TAB_COLOR_TEILNEHMER)
-				.setDefaultVal(SheetTabFarben.TEILNEHMER)
-				.setDescription("config.desc.tab.farbe.teilnehmer").tabFarbe());
-		KONFIG_PROPERTIES.add(ConfigProperty.from(ConfigPropertyType.COLOR, KONFIG_PROP_TAB_COLOR_SPIELRUNDE)
-				.setDefaultVal(SheetTabFarben.SPIELRUNDE)
-				.setDescription("config.desc.tab.farbe.spielrunde").tabFarbe());
-		KONFIG_PROPERTIES.add(ConfigProperty.from(ConfigPropertyType.COLOR, KONFIG_PROP_TAB_COLOR_RANGLISTE)
-				.setDefaultVal(SheetTabFarben.RANGLISTE)
-				.setDescription("config.desc.tab.farbe.rangliste").tabFarbe());
-		KONFIG_PROPERTIES.add(ConfigProperty.from(ConfigPropertyType.COLOR, KONFIG_PROP_TAB_COLOR_DIREKTVERGLEICH)
-				.setDefaultVal(SheetTabFarben.DIREKTVERGLEICH)
-				.setDescription("config.desc.tab.farbe.direktvergleich").tabFarbe());
 	}
 
 	/**
@@ -379,6 +384,7 @@ public abstract class BasePropertiesSpalte implements IPropertiesSpalte {
 
 	/** @return Anzahl vorhandener Bahnen, 0 = kein Bahnvorrat; negative Werte zählen als 0 */
 	public int getAnzahlBahnen() {
+		uebernehmeBahnenVonMeinVereinFallsNeu();
 		return Math.max(0, readIntProperty(IBahnVorratKonfiguration.KONFIG_PROP_ANZAHL_BAHNEN));
 	}
 
@@ -388,11 +394,28 @@ public abstract class BasePropertiesSpalte implements IPropertiesSpalte {
 
 	/** @return gesperrte Bahnen in Bereichssyntax */
 	public String getGesperrteBahnen() {
+		uebernehmeBahnenVonMeinVereinFallsNeu();
 		return readStringProperty(IBahnVorratKonfiguration.KONFIG_PROP_GESPERRTE_BAHNEN);
 	}
 
 	public void setGesperrteBahnen(String sperrliste) {
 		setStringProperty(IBahnVorratKonfiguration.KONFIG_PROP_GESPERRTE_BAHNEN, sperrliste);
+	}
+
+	/**
+	 * Hat das Dokument noch keinen Bahnvorrat, übernimmt es die Bahnen des Platzes von „Mein Verein“ als
+	 * Vorbelegung. Ein vorhandener Bahnvorrat wird nie überschrieben; ohne Vorgabe gilt der Konfig-Default.
+	 */
+	private void uebernehmeBahnenVonMeinVereinFallsNeu() {
+		if (docPropHelper.hatProperty(IBahnVorratKonfiguration.KONFIG_PROP_ANZAHL_BAHNEN)) {
+			return;
+		}
+		MeinVereinVorgaben.bahnen(GlobalProperties.get().getMeinVerein()).ifPresent(bahnen -> {
+			docPropHelper.initStringPropertyIfAbsent(IBahnVorratKonfiguration.KONFIG_PROP_ANZAHL_BAHNEN,
+					String.valueOf(bahnen.anzahl()));
+			docPropHelper.initStringPropertyIfAbsent(IBahnVorratKonfiguration.KONFIG_PROP_GESPERRTE_BAHNEN,
+					bahnen.gesperrte());
+		});
 	}
 
 	private static ConfigProperty<Boolean> ptmOnlineSchalter(String name, String descKey, String labelKey) {
@@ -494,10 +517,7 @@ public abstract class BasePropertiesSpalte implements IPropertiesSpalte {
 	 * @return gespeicherter Wert oder Fallback-Default
 	 */
 	public int readIntProperty(String key) {
-		int hardcodedDefault = getHardcodedDefault(key);
-		int effectiveDefault = istTabFarbProp(key)
-				? GlobalProperties.get().getTabFarbe(key, hardcodedDefault)
-				: hardcodedDefault;
+		int effectiveDefault = getHardcodedDefault(key);
 		// Fehlende Property einmalig mit dem Konfig-Default in die UserDefinedProperties
 		// schreiben — sonst bleibt der Default nur Code-seitig sichtbar, und externe Leser
 		// (z.B. PTM.ALG.INTPROPERTY in Calc-Formeln) bekaemen weiter 0 statt des echten
@@ -511,9 +531,15 @@ public abstract class BasePropertiesSpalte implements IPropertiesSpalte {
 		return defaultVal == null ? 0 : (Integer) defaultVal;
 	}
 
-	private boolean istTabFarbProp(String key) {
-		return getKonfigProperties().stream()
-				.anyMatch(p -> p.getKey().equals(key) && p.isTabFarbe());
+	/**
+	 * Tab-Farben gibt es nur global (Extras &gt; Optionen &gt; PétTurnMngr &gt; Tab-Farben), nie im Dokument: kein
+	 * Dokument-Property, keine Anzeige im Konfigurationsdialog.
+	 *
+	 * @param key      Schlüssel der Tab-Farbe in der globalen Konfiguration
+	 * @param standard Farbe, falls global nichts gespeichert ist
+	 */
+	protected static int globaleTabFarbe(String key, int standard) {
+		return GlobalProperties.get().getTabFarbe(key, standard);
 	}
 
 	/**
@@ -680,27 +706,27 @@ public abstract class BasePropertiesSpalte implements IPropertiesSpalte {
 
 	@Override
 	public int getMeldelisteTabFarbe() {
-		return readIntProperty(KONFIG_PROP_TAB_COLOR_MELDELISTE);
+		return globaleTabFarbe(KONFIG_PROP_TAB_COLOR_MELDELISTE, SheetTabFarben.MELDELISTE);
 	}
 
 	@Override
 	public int getTeilnehmerTabFarbe() {
-		return readIntProperty(KONFIG_PROP_TAB_COLOR_TEILNEHMER);
+		return globaleTabFarbe(KONFIG_PROP_TAB_COLOR_TEILNEHMER, SheetTabFarben.TEILNEHMER);
 	}
 
 	@Override
 	public int getSpielrundeTabFarbe() {
-		return readIntProperty(KONFIG_PROP_TAB_COLOR_SPIELRUNDE);
+		return globaleTabFarbe(KONFIG_PROP_TAB_COLOR_SPIELRUNDE, SheetTabFarben.SPIELRUNDE);
 	}
 
 	@Override
 	public int getRanglisteTabFarbe() {
-		return readIntProperty(KONFIG_PROP_TAB_COLOR_RANGLISTE);
+		return globaleTabFarbe(KONFIG_PROP_TAB_COLOR_RANGLISTE, SheetTabFarben.RANGLISTE);
 	}
 
 	@Override
 	public int getDirektvergleichTabFarbe() {
-		return readIntProperty(KONFIG_PROP_TAB_COLOR_DIREKTVERGLEICH);
+		return globaleTabFarbe(KONFIG_PROP_TAB_COLOR_DIREKTVERGLEICH, SheetTabFarben.DIREKTVERGLEICH);
 	}
 
 	@Override

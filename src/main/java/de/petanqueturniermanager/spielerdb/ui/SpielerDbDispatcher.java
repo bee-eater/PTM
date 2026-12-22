@@ -33,7 +33,9 @@ import de.petanqueturniermanager.spielerdb.MeldelisteZielFactory;
 import de.petanqueturniermanager.spielerdb.SpielerDbConnection;
 import de.petanqueturniermanager.spielerdb.SpielerDbException;
 import de.petanqueturniermanager.spielerdb.SpielerRepository;
+import de.petanqueturniermanager.spielerdb.VereinDatenRepository;
 import de.petanqueturniermanager.spielerdb.VereinRepository;
+import de.petanqueturniermanager.spielerdb.VereinsmannschaftRepository;
 import de.petanqueturniermanager.spielerdb.export.SpielerDbExportLoader;
 import de.petanqueturniermanager.spielerdb.vorlage.SheetVorlageAdapter;
 import de.petanqueturniermanager.basesheet.meldeliste.TurnierSystem;
@@ -71,7 +73,8 @@ public final class SpielerDbDispatcher {
             new SpielerSucheDialog(ws.getxContext(),
                     new SpielerRepository(conn.get()),
                     new VereinRepository(conn.get()),
-                    new LabelRepository(conn.get())).zeigen();
+                    new LabelRepository(conn.get()),
+                    new VereinsmannschaftRepository(conn.get())).zeigen();
         } catch (com.sun.star.uno.Exception | RuntimeException e) {
             logger.error("Spieler-Suche-Dialog fehlgeschlagen", e);
         } finally {
@@ -83,7 +86,8 @@ public final class SpielerDbDispatcher {
 
     /**
      * Übernahme aus der Spieler-DB. Bei eingeschalteter Mêlée-Anmeldung wählt der Dialog zwischen Mêlée-Anmeldung
-     * (vorbelegt, wird bei Bedarf angelegt) und Meldeliste.
+     * (vorbelegt, wird bei Bedarf angelegt) und Meldeliste. Training-Dokumente leitet der {@code ProtocolHandler} zu
+     * {@code TrainingBefehle} weiter.
      */
     public static void uebernehmenInMeldeliste(WorkingSpreadsheet ws) {
         XComponentContext ctx = ws.getxContext();
@@ -106,6 +110,7 @@ public final class SpielerDbDispatcher {
                 new SpielerRepository(conn.get()),
                 new VereinRepository(conn.get()),
                 new LabelRepository(conn.get()),
+                new VereinsmannschaftRepository(conn.get()),
                 ziele, neu -> aktiviereZielSheet(ws, neu));
         try (var _ = BlattschutzManager.get().scopeFuer(ts, ws)) {
             if (ziele.stream().anyMatch(SpielerDbUebernahmeZiel::istMeleeAnmeldung)) {
@@ -152,7 +157,7 @@ public final class SpielerDbDispatcher {
                 case KASKADE -> new KaskadeMeldeListeSheetUpdate(ws).testTurnierSystem(TurnierSystem.KASKADE).backUpDocument();
                 case POULE -> new PouleMeldeListeSheetUpdate(ws).testTurnierSystem(TurnierSystem.POULE).backUpDocument();
                 case TRIPTETE -> new de.petanqueturniermanager.triptete.meldeliste.TripTeteMeldeListeSheetUpdate(ws).testTurnierSystem(TurnierSystem.TRIPTETE).backUpDocument();
-                case LIGA, KEIN -> null;
+                case LIGA, KEIN, TRAINING -> null;
             };
             if (runner != null) {
                 runner.start();
@@ -260,6 +265,20 @@ public final class SpielerDbDispatcher {
         }
     }
 
+    public static void oeffneMannschaftsVerwaltung(WorkingSpreadsheet ws) {
+        Optional<SpielerDbConnection> conn = oeffneOderMelde(ws.getxContext());
+        if (conn.isEmpty()) {
+            return;
+        }
+        try {
+            new VereinsmannschaftVerwaltenDialog(ws.getxContext(),
+                    new VereinRepository(conn.get()),
+                    new VereinsmannschaftRepository(conn.get())).zeigen();
+        } catch (com.sun.star.uno.Exception e) {
+            logger.error("Vereinsmannschaft-Verwalten-Dialog fehlgeschlagen", e);
+        }
+    }
+
     public static void exportSpielerDb(WorkingSpreadsheet ws) {
         Optional<SpielerDbConnection> conn = oeffneOderMelde(ws.getxContext());
         if (conn.isEmpty()) {
@@ -269,7 +288,9 @@ public final class SpielerDbDispatcher {
             SpielerDbExportLoader exportLoader = new SpielerDbExportLoader(
                     new SpielerRepository(conn.get()),
                     new VereinRepository(conn.get()),
-                    new LabelRepository(conn.get()));
+                    new LabelRepository(conn.get()),
+                    new VereinsmannschaftRepository(conn.get()),
+                    new VereinDatenRepository(conn.get()));
             new SpielerDbExportDialog(ws.getxContext(), exportLoader, conn.get()).zeigen();
         } catch (com.sun.star.uno.Exception | RuntimeException e) {
             logger.error("Spieler-DB-Export-Dialog fehlgeschlagen", e);
@@ -388,7 +409,12 @@ public final class SpielerDbDispatcher {
         return new DocumentPropertiesHelper(ws).getTurnierSystemAusDocument();
     }
 
-    private static Optional<SpielerDbConnection> oeffneOderMelde(XComponentContext ctx) {
+    /**
+     * Öffnet die Spieler-DB oder meldet dem Anwender, warum das nicht geht (gesperrt, nicht initialisierbar).
+     *
+     * @return die Verbindung; leer nach einer Fehlermeldung
+     */
+    public static Optional<SpielerDbConnection> oeffneOderMelde(XComponentContext ctx) {
         try {
             return Optional.of(SpielerDbConnection.getInstance());
         } catch (SpielerDbException e) {

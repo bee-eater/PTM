@@ -4,6 +4,8 @@ import java.util.List;
 
 import org.jspecify.annotations.Nullable;
 
+import de.petanqueturniermanager.spielerdb.VereinsdatenBestand;
+
 /**
  * Rohe (noch nicht validierte) Daten aus einer Import-Quelle. Alle Felder
  * sind als String/Integer-Boxed eingelesen, damit der Validator klare
@@ -19,13 +21,31 @@ public record ImportRohdaten(
         List<RohSpieler> spieler,
         List<RohVerein> vereine,
         List<RohLabel> labels,
-        List<RohSpielerLabel> spielerLabels) {
+        List<RohSpielerLabel> spielerLabels,
+        List<RohMannschaft> mannschaften,
+        List<RohSpielerMannschaft> spielerMannschaften,
+        VereinsdatenBestand vereinsdaten) {
 
     public ImportRohdaten {
         spieler = List.copyOf(spieler);
         vereine = List.copyOf(vereine);
         labels = List.copyOf(labels);
         spielerLabels = List.copyOf(spielerLabels);
+        mannschaften = List.copyOf(mannschaften);
+        spielerMannschaften = List.copyOf(spielerMannschaften);
+    }
+
+    /** Quellen ohne Vereinsdaten (JSON älterer Versionen). */
+    public ImportRohdaten(List<RohSpieler> spieler, List<RohVerein> vereine, List<RohLabel> labels,
+            List<RohSpielerLabel> spielerLabels, List<RohMannschaft> mannschaften,
+            List<RohSpielerMannschaft> spielerMannschaften) {
+        this(spieler, vereine, labels, spielerLabels, mannschaften, spielerMannschaften, VereinsdatenBestand.LEER);
+    }
+
+    /** Quellen ohne Vereinsmannschaften (CSV, Calc, JSON älterer Versionen). */
+    public ImportRohdaten(List<RohSpieler> spieler, List<RohVerein> vereine, List<RohLabel> labels,
+            List<RohSpielerLabel> spielerLabels) {
+        this(spieler, vereine, labels, spielerLabels, List.of(), List.of());
     }
 
     /**
@@ -63,4 +83,16 @@ public record ImportRohdaten(
             String name) { }
 
     public record RohSpielerLabel(int spielerNr, int labelNr) { }
+
+    /** Vereinsmannschaft; {@code vereinNr} ist die alte NR des Vereins in derselben Datei. */
+    public record RohMannschaft(
+            @Nullable Integer nr,
+            @Nullable Integer vereinNr,
+            String name) { }
+
+    /**
+     * Zuordnung Spieler → Vereinsmannschaft, beide als alte NRs der Datei. {@code mannschaftNr == null} heißt: Der
+     * Spieler ist in der Quelle ausdrücklich keiner Mannschaft zugeordnet.
+     */
+    public record RohSpielerMannschaft(int spielerNr, @Nullable Integer mannschaftNr) { }
 }

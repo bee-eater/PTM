@@ -18,12 +18,14 @@ import com.sun.star.lang.XMultiComponentFactory;
 import com.sun.star.lang.XMultiServiceFactory;
 import com.sun.star.uno.XComponentContext;
 
+import de.petanqueturniermanager.comp.GlobalProperties;
 import de.petanqueturniermanager.helper.Lo;
 import de.petanqueturniermanager.helper.i18n.I18n;
 import de.petanqueturniermanager.helper.msgbox.MessageBox;
 import de.petanqueturniermanager.helper.msgbox.MessageBoxResult;
 import de.petanqueturniermanager.helper.msgbox.MessageBoxTypeEnum;
 import de.petanqueturniermanager.konfigdialog.AbstractUnoDialog;
+import de.petanqueturniermanager.spielerdb.MeinVerein;
 import de.petanqueturniermanager.spielerdb.SpielerDbException;
 import de.petanqueturniermanager.spielerdb.VereinDatensatz;
 import de.petanqueturniermanager.spielerdb.VereinRepository;
@@ -32,8 +34,9 @@ import de.petanqueturniermanager.spielerdb.VereinRepository.InBenutzungException
 
 /**
  * Verwaltung der Vereins-Stammdaten: Liste mit allen Vereinen + Buttons für
- * Anlegen, Bearbeiten, Löschen. Löschen prüft per {@code countSpieler} — wenn
- * Spieler zugeordnet sind, wird abgebrochen mit RESTRICT-Hinweis. Sonst
+ * Anlegen, Bearbeiten, Löschen. Löschen prüft per {@code countSpieler} und
+ * {@code countMannschaften} — wenn Spieler oder Vereinsmannschaften zugeordnet
+ * sind, wird abgebrochen mit RESTRICT-Hinweis. Sonst
  * Yes/No-Bestätigung mit Default „Nein".
  */
 public final class VereinVerwaltenDialog extends AbstractUnoDialog {
@@ -136,7 +139,12 @@ public final class VereinVerwaltenDialog extends AbstractUnoDialog {
             return;
         }
         try {
+            boolean meinVerein = istMeinVerein(sel.get());
             vereinRepo.update(nr, eingabe.get());
+            if (meinVerein) {
+                // sonst entstünde bei der nächsten Vorbelegung ein Verein mit dem alten Namen
+                vereinRepo.findById(nr).ifPresent(umbenannt -> GlobalProperties.get().setMeinVerein(umbenannt.name()));
+            }
             ladeListe();
         } catch (DuplikatException e) {
             zeigeFehler(I18n.get("spielerdb.fehler.verein_name_doppelt", eingabe.get()));
@@ -161,14 +169,25 @@ public final class VereinVerwaltenDialog extends AbstractUnoDialog {
                 zeigeFehler(I18n.get("spielerdb.fehler.verein_in_benutzung", sel.get().name(), anz));
                 return;
             }
+            int anzMannschaften = vereinRepo.countMannschaften(nr);
+            if (anzMannschaften > 0) {
+                zeigeFehler(I18n.get("spielerdb.fehler.verein_hat_mannschaften", sel.get().name(), anzMannschaften));
+                return;
+            }
+            boolean meinVerein = istMeinVerein(sel.get());
             MessageBoxResult res = MessageBox.from(xContext, MessageBoxTypeEnum.QUESTION_YES_NO)
                     .caption(I18n.get("spielerdb.frage.titel"))
-                    .message(I18n.get("spielerdb.frage.verein_loeschen", sel.get().name()))
+                    .message(I18n.get(meinVerein ? "spielerdb.frage.mein_verein_loeschen"
+                            : "spielerdb.frage.verein_loeschen", sel.get().name()))
                     .show();
             if (res != MessageBoxResult.YES) {
                 return;
             }
             vereinRepo.delete(nr);
+            if (meinVerein) {
+                // sonst legte die nächste Vorbelegung ihn sofort wieder an
+                GlobalProperties.get().setMeinVerein("");
+            }
             ladeListe();
         } catch (InBenutzungException e) {
             zeigeFehler(I18n.get("spielerdb.fehler.verein_in_benutzung", sel.get().name(), "?"));
@@ -176,6 +195,11 @@ public final class VereinVerwaltenDialog extends AbstractUnoDialog {
             logger.error("Verein löschen fehlgeschlagen", e);
             zeigeFehler(e.getMessage());
         }
+    }
+
+    /** Ist {@code verein} der in den globalen Einstellungen eingetragene „Mein Verein“? */
+    private boolean istMeinVerein(VereinDatensatz verein) throws SpielerDbException {
+        return MeinVerein.bezeichnet(vereinRepo, GlobalProperties.get().getMeinVerein(), verein);
     }
 
     private Optional<VereinDatensatz> ausgewaehlt() {
@@ -197,7 +221,7 @@ public final class VereinVerwaltenDialog extends AbstractUnoDialog {
      */
     private Optional<String> neuerNameDialog(@Nullable String vorbelegt) {
         try {
-            VereinNameEingabeDialog d = new VereinNameEingabeDialog(xContext, vorbelegt);
+            NameEingabeDialog d = new NameEingabeDialog(xContext, NameEingabeDialog.Texte.VEREIN, vorbelegt);
             return d.zeigen().map(String::strip).filter(s -> !s.isEmpty());
         } catch (com.sun.star.uno.Exception e) {
             logger.error("Vereins-Name-Dialog fehlgeschlagen", e);

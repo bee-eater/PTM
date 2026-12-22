@@ -42,6 +42,9 @@ public final class SpielerDbConnection implements AutoCloseable {
     private static final String DB_FILENAME = "spieler.sqlite3";
     private static final String DRIVER_CLASS = "org.sqlite.JDBC";
 
+    /** Fehlertext des Triggers {@code TRG_SM_EIGENER_VEREIN}; daran erkennen die Repositories die Ablehnung. */
+    public static final String FEHLER_MANNSCHAFT_FREMDER_VEREIN = "MANNSCHAFT_FREMDER_VEREIN";
+
     /**
      * Erkennungs-Substrings in JDBC-Fehlermeldungen, die auf einen
      * Multi-Prozess-Lock hindeuten. Bleiben als Schutzschicht dabei, falls SQLite
@@ -79,6 +82,14 @@ public final class SpielerDbConnection implements AutoCloseable {
                 new Thread(neu::schliessenLeise, "spielerdb-shutdown"));
         INSTANCE = neu;
         return neu;
+    }
+
+    /**
+     * Nur für Tests: {@link #getInstance()} liefert bis zum Aufheben ({@code null}) diese Verbindung, damit UITests
+     * nicht die Spieler-DB des Entwicklers verändern.
+     */
+    public static synchronized void setzeInstanzFuerTest(@Nullable SpielerDbConnection verbindung) {
+        INSTANCE = verbindung;
     }
 
     /** Test-Konstruktor: erlaubt In-Memory- oder temp-File-DBs. */
@@ -214,7 +225,104 @@ public final class SpielerDbConnection implements AutoCloseable {
                 logger.warn("UQ_SPIELER_NAME_VEREIN konnte nicht angelegt werden "
                         + "(vermutlich vorhandene Duplikate): {}", e.getMessage());
             }
+            vereinsmannschaftenAnlegen(st);
+            vereinsdatenAnlegen(st);
         }
+    }
+
+    /**
+     * Daten eines Vereins für „Mein Verein“ (Darstellung, Kontakt, Bahnen des Platzes, Logo). Eigene Tabellen,
+     * damit ältere Datenbanken ohne {@code ALTER TABLE} weiterlaufen; sie verschwinden mit ihrem Verein.
+     */
+    private static void vereinsdatenAnlegen(Statement st) throws SQLException {
+        st.execute("""
+                CREATE TABLE IF NOT EXISTS VEREIN_DETAIL (
+                  VEREIN_NR INTEGER PRIMARY KEY,
+                  KUERZEL VARCHAR(10) NOT NULL DEFAULT '',
+                  FARBE INTEGER,
+                  ANSPRECHPARTNER VARCHAR(150) NOT NULL DEFAULT '',
+                  EMAIL VARCHAR(150) NOT NULL DEFAULT '',
+                  TELEFON VARCHAR(50) NOT NULL DEFAULT '',
+                  WEBSEITE VARCHAR(250) NOT NULL DEFAULT '',
+                  STRASSE VARCHAR(150) NOT NULL DEFAULT '',
+                  PLZ VARCHAR(20) NOT NULL DEFAULT '',
+                  ORT VARCHAR(100) NOT NULL DEFAULT '',
+                  ANZAHL_BAHNEN INTEGER NOT NULL DEFAULT 0,
+                  GESPERRTE_BAHNEN VARCHAR(250) NOT NULL DEFAULT '',
+                  CONSTRAINT FK_VD_VEREIN FOREIGN KEY (VEREIN_NR)
+                    REFERENCES VEREIN(NR) ON DELETE CASCADE
+                )
+                """);
+        st.execute("""
+                CREATE TABLE IF NOT EXISTS VEREIN_LOGO (
+                  VEREIN_NR INTEGER PRIMARY KEY,
+                  MIME_TYP VARCHAR(20) NOT NULL,
+                  DATEN BLOB NOT NULL,
+                  CONSTRAINT FK_VL_VEREIN FOREIGN KEY (VEREIN_NR)
+                    REFERENCES VEREIN(NR) ON DELETE CASCADE
+                )
+                """);
+    }
+
+    /**
+     * Vereinsmannschaften: jede Mannschaft gehört zu genau einem Verein, ein Spieler zu höchstens einer Mannschaft
+     * (Primärschlüssel {@code SPIELER_NR} der Zuordnungstabelle). Die Zuordnung liegt bewusst in einer eigenen Tabelle,
+     * damit ältere Datenbanken ohne {@code ALTER TABLE} weiterlaufen.
+     *
+     * <p>Zwei Trigger halten die Regel „Mannschaft nur aus dem eigenen Verein“ für jeden Schreibpfad (Dialog, Import,
+     * Abgleich): Eine Zuordnung zu einer fremden Mannschaft wird abgelehnt, ein Vereinswechsel löst die bisherige
+     * Zuordnung.
+     */
+    private static void vereinsmannschaftenAnlegen(Statement st) throws SQLException {
+        st.execute("""
+                CREATE TABLE IF NOT EXISTS VEREINSMANNSCHAFT (
+                  NR INTEGER PRIMARY KEY AUTOINCREMENT,
+                  VEREIN_NR INTEGER NOT NULL,
+                  NAME VARCHAR(150) NOT NULL,
+                  CONSTRAINT FK_VM_VEREIN FOREIGN KEY (VEREIN_NR)
+                    REFERENCES VEREIN(NR) ON DELETE RESTRICT
+                )
+                """);
+        st.execute("CREATE UNIQUE INDEX IF NOT EXISTS UQ_VM_VEREIN_NAME "
+                + "ON VEREINSMANNSCHAFT(VEREIN_NR, JAVA_LOWER(TRIM(NAME)))");
+        st.execute("""
+                CREATE TABLE IF NOT EXISTS SPIELER_MANNSCHAFT (
+                  SPIELER_NR INTEGER PRIMARY KEY,
+                  MANNSCHAFT_NR INTEGER NOT NULL,
+                  CONSTRAINT FK_SM_SPIELER FOREIGN KEY (SPIELER_NR)
+                    REFERENCES SPIELER(NR) ON DELETE CASCADE,
+                  CONSTRAINT FK_SM_MANNSCHAFT FOREIGN KEY (MANNSCHAFT_NR)
+                    REFERENCES VEREINSMANNSCHAFT(NR) ON DELETE CASCADE
+                )
+                """);
+        st.execute("CREATE INDEX IF NOT EXISTS IDX_SM_MANNSCHAFT ON SPIELER_MANNSCHAFT(MANNSCHAFT_NR)");
+        // Lieblingsbahnen fürs Training; eigene Tabelle statt ALTER TABLE, verschwindet mit der Mannschaft
+        st.execute("""
+                CREATE TABLE IF NOT EXISTS VEREINSMANNSCHAFT_BAHNEN (
+                  MANNSCHAFT_NR INTEGER PRIMARY KEY,
+                  BAHNEN VARCHAR(250) NOT NULL,
+                  CONSTRAINT FK_VMB_MANNSCHAFT FOREIGN KEY (MANNSCHAFT_NR)
+                    REFERENCES VEREINSMANNSCHAFT(NR) ON DELETE CASCADE
+                )
+                """);
+        st.execute("""
+                CREATE TRIGGER IF NOT EXISTS TRG_SM_EIGENER_VEREIN
+                BEFORE INSERT ON SPIELER_MANNSCHAFT
+                WHEN (SELECT VEREIN_NR FROM SPIELER WHERE NR = NEW.SPIELER_NR)
+                     IS NOT (SELECT VEREIN_NR FROM VEREINSMANNSCHAFT WHERE NR = NEW.MANNSCHAFT_NR)
+                BEGIN
+                  SELECT RAISE(ABORT, '""" + FEHLER_MANNSCHAFT_FREMDER_VEREIN + """
+                ');
+                END
+                """);
+        st.execute("""
+                CREATE TRIGGER IF NOT EXISTS TRG_SM_VEREINSWECHSEL
+                AFTER UPDATE OF VEREIN_NR ON SPIELER
+                WHEN NEW.VEREIN_NR IS NOT OLD.VEREIN_NR
+                BEGIN
+                  DELETE FROM SPIELER_MANNSCHAFT WHERE SPIELER_NR = NEW.NR;
+                END
+                """);
     }
 
     private static boolean istLockFehler(SQLException e) {
