@@ -46,7 +46,7 @@ final class KonfigurationsPlan {
             for (int index = 0; index < teile.size(); index++) {
                 String seitenTitel = teile.size() == 1 ? titel
                         : I18n.get("konfig.reiter.fortsetzung", titel, index + 1, teile.size());
-                seiten.add(new Seite(seitenTitel, teile.get(index)));
+                seiten.add(new Seite(seitenTitel, titel, teile.get(index)));
             }
         });
         return List.copyOf(seiten);
@@ -83,7 +83,7 @@ final class KonfigurationsPlan {
         List<ConfigProperty<?>> teil = new ArrayList<>();
         int zeilen = 0;
         for (ConfigProperty<?> property : properties) {
-            int feldZeilen = property.istLabelInEigenerZeile() ? 2 : 1;
+            int feldZeilen = property.getAnzahlDialogZeilen();
             if (!teil.isEmpty() && zeilen + feldZeilen > maximaleZeilen) {
                 teile.add(List.copyOf(teil));
                 teil.clear();
@@ -104,7 +104,8 @@ final class KonfigurationsPlan {
         }
     }
 
-    record Seite(String titel, List<ConfigProperty<?>> properties) {
+    /** @param thema Titel ohne den Zusatz „(1/3)“ aufgeteilter Themen */
+    record Seite(String titel, String thema, List<ConfigProperty<?>> properties) {
         Seite {
             properties = List.copyOf(properties);
         }

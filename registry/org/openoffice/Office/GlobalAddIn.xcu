@@ -876,6 +876,142 @@
 				</node>
 
 
+				<node oor:name="ptmtraininghinweis" oor:op="replace">
+					<prop oor:name="DisplayName">
+						<value xml:lang="de">PTM.TRAINING.HINWEIS</value>
+						<value xml:lang="en">PTM.TRAINING.HINWEIS</value>
+						<value xml:lang="es">PTM.TRAINING.HINWEIS</value>
+						<value xml:lang="fr">PTM.TRAINING.HINWEIS</value>
+						<value xml:lang="nl">PTM.TRAINING.HINWEIS</value>
+					</prop>
+					<prop oor:name="Description">
+						<value xml:lang="de">Training: Hinweis zu einer Zeile des Blatts „Teilnehmer“ (Fehler oder Information); leer, wenn es keinen gibt.</value>
+						<value xml:lang="en">Training: note on a row of the participants sheet (error or information); empty if there is none.</value>
+						<value xml:lang="es">Entrenamiento: nota sobre una fila de la hoja de participantes (error o información); vacío si no hay.</value>
+						<value xml:lang="fr">Entraînement : remarque sur une ligne de la feuille des participants (erreur ou information) ; vide s’il n’y en a pas.</value>
+						<value xml:lang="nl">Training: opmerking bij een regel van het deelnemersblad (fout of informatie); leeg als er geen is.</value>
+					</prop>
+					<node oor:name="Parameters">
+						<node oor:name="zeile" oor:op="replace">
+							<prop oor:name="DisplayName">
+								<value xml:lang="de">Zeile</value>
+								<value xml:lang="en">Row</value>
+								<value xml:lang="es">Fila</value>
+								<value xml:lang="fr">Ligne</value>
+								<value xml:lang="nl">Regel</value>
+							</prop>
+							<prop oor:name="Description">
+								<value xml:lang="de">Zeile im Bereich, ab 1.</value>
+								<value xml:lang="en">Row within the range, starting at 1.</value>
+								<value xml:lang="es">Fila dentro del rango, desde 1.</value>
+								<value xml:lang="fr">Ligne dans la plage, à partir de 1.</value>
+								<value xml:lang="nl">Regel binnen het bereik, vanaf 1.</value>
+							</prop>
+						</node>
+						<node oor:name="teilnehmer" oor:op="replace">
+							<prop oor:name="DisplayName">
+								<value xml:lang="de">Teilnehmer</value>
+								<value xml:lang="en">Participants</value>
+								<value xml:lang="es">Participantes</value>
+								<value xml:lang="fr">Participants</value>
+								<value xml:lang="nl">Deelnemers</value>
+							</prop>
+							<prop oor:name="Description">
+								<value xml:lang="de">Datenzeilen des Blatts „Teilnehmer“, Spalten Mannschaft bis Spieler-Nr.</value>
+								<value xml:lang="en">Data rows of the participants sheet, columns Team to Player no..</value>
+								<value xml:lang="es">Filas de la hoja de participantes, columnas Equipo a N.º jugador.</value>
+								<value xml:lang="fr">Lignes de la feuille des participants, colonnes Équipe à N° joueur</value>
+								<value xml:lang="nl">Regels van het deelnemersblad, kolommen Team tot Spelernr.</value>
+							</prop>
+						</node>
+						<node oor:name="erfuellteWuensche" oor:op="replace">
+							<prop oor:name="DisplayName">
+								<value xml:lang="de">Gespielte Wunschgegner</value>
+								<value xml:lang="en">Played preferred opponents</value>
+								<value xml:lang="es">Rivales deseados jugados</value>
+								<value xml:lang="fr">Adversaires souhaités joués</value>
+								<value xml:lang="nl">Gespeelde gewenste tegenstanders</value>
+							</prop>
+							<prop oor:name="Description">
+								<value xml:lang="de">Dieselben Zeilen der ausgeblendeten Spalte mit den schon gespielten Wunschgegnern.</value>
+								<value xml:lang="en">The same rows of the hidden column with the preferred opponents already played.</value>
+								<value xml:lang="es">Las mismas filas de la columna oculta con los rivales deseados ya jugados.</value>
+								<value xml:lang="fr">Les mêmes lignes de la colonne masquée avec les adversaires souhaités déjà joués.</value>
+								<value xml:lang="nl">Dezelfde regels van de verborgen kolom met de al gespeelde gewenste tegenstanders.</value>
+							</prop>
+						</node>
+					</node>
+					<prop oor:name="Category"><value>Add-In</value></prop>
+				</node>
+
+				<node oor:name="ptmtraininghinweisart" oor:op="replace">
+					<prop oor:name="DisplayName">
+						<value xml:lang="de">PTM.TRAINING.HINWEISART</value>
+						<value xml:lang="en">PTM.TRAINING.HINWEISART</value>
+						<value xml:lang="es">PTM.TRAINING.HINWEISART</value>
+						<value xml:lang="fr">PTM.TRAINING.HINWEISART</value>
+						<value xml:lang="nl">PTM.TRAINING.HINWEISART</value>
+					</prop>
+					<prop oor:name="Description">
+						<value xml:lang="de">Training: Art des Hinweises: 0 keiner, 1 Information, 2 Fehler im Wunschgegner, 3 beim Spieler, 4 in der Formation.</value>
+						<value xml:lang="en">Training: kind of note: 0 none, 1 information, 2 preferred opponent error, 3 player error, 4 formation error.</value>
+						<value xml:lang="es">Entrenamiento: tipo de nota: 0 ninguna, 1 información, 2 error en el rival deseado, 3 en el jugador, 4 en la formación.</value>
+						<value xml:lang="fr">Entraînement : type de remarque : 0 aucune, 1 information, 2 erreur d’adversaire souhaité, 3 erreur de joueur, 4 erreur de formation.</value>
+						<value xml:lang="nl">Training: soort opmerking: 0 geen, 1 informatie, 2 fout bij gewenste tegenstander, 3 bij speler, 4 in de formatie.</value>
+					</prop>
+					<node oor:name="Parameters">
+						<node oor:name="zeile" oor:op="replace">
+							<prop oor:name="DisplayName">
+								<value xml:lang="de">Zeile</value>
+								<value xml:lang="en">Row</value>
+								<value xml:lang="es">Fila</value>
+								<value xml:lang="fr">Ligne</value>
+								<value xml:lang="nl">Regel</value>
+							</prop>
+							<prop oor:name="Description">
+								<value xml:lang="de">Zeile im Bereich, ab 1.</value>
+								<value xml:lang="en">Row within the range, starting at 1.</value>
+								<value xml:lang="es">Fila dentro del rango, desde 1.</value>
+								<value xml:lang="fr">Ligne dans la plage, à partir de 1.</value>
+								<value xml:lang="nl">Regel binnen het bereik, vanaf 1.</value>
+							</prop>
+						</node>
+						<node oor:name="teilnehmer" oor:op="replace">
+							<prop oor:name="DisplayName">
+								<value xml:lang="de">Teilnehmer</value>
+								<value xml:lang="en">Participants</value>
+								<value xml:lang="es">Participantes</value>
+								<value xml:lang="fr">Participants</value>
+								<value xml:lang="nl">Deelnemers</value>
+							</prop>
+							<prop oor:name="Description">
+								<value xml:lang="de">Datenzeilen des Blatts „Teilnehmer“, Spalten Mannschaft bis Spieler-Nr.</value>
+								<value xml:lang="en">Data rows of the participants sheet, columns Team to Player no..</value>
+								<value xml:lang="es">Filas de la hoja de participantes, columnas Equipo a N.º jugador.</value>
+								<value xml:lang="fr">Lignes de la feuille des participants, colonnes Équipe à N° joueur</value>
+								<value xml:lang="nl">Regels van het deelnemersblad, kolommen Team tot Spelernr.</value>
+							</prop>
+						</node>
+						<node oor:name="erfuellteWuensche" oor:op="replace">
+							<prop oor:name="DisplayName">
+								<value xml:lang="de">Gespielte Wunschgegner</value>
+								<value xml:lang="en">Played preferred opponents</value>
+								<value xml:lang="es">Rivales deseados jugados</value>
+								<value xml:lang="fr">Adversaires souhaités joués</value>
+								<value xml:lang="nl">Gespeelde gewenste tegenstanders</value>
+							</prop>
+							<prop oor:name="Description">
+								<value xml:lang="de">Dieselben Zeilen der ausgeblendeten Spalte mit den schon gespielten Wunschgegnern.</value>
+								<value xml:lang="en">The same rows of the hidden column with the preferred opponents already played.</value>
+								<value xml:lang="es">Las mismas filas de la columna oculta con los rivales deseados ya jugados.</value>
+								<value xml:lang="fr">Les mêmes lignes de la colonne masquée avec les adversaires souhaités déjà joués.</value>
+								<value xml:lang="nl">Dezelfde regels van de verborgen kolom met de al gespeelde gewenste tegenstanders.</value>
+							</prop>
+						</node>
+					</node>
+					<prop oor:name="Category"><value>Add-In</value></prop>
+				</node>
+
 				<node oor:name="ptmuuidteamanzeige" oor:op="replace">
 					<prop oor:name="DisplayName">
 						<value xml:lang="de">PTM.ALG.UUID.TEAMANZEIGE</value>

@@ -21,7 +21,7 @@ führen Training am Ende der Liste und öffnen den Dialog für einen neuen Train
 
 **Turniermodus und Blattschutz** wie bei den Turnieren: `TrainingBlattschutzKonfiguration` in der
 `BlattschutzRegistry`, geschützt nur bei eingeschaltetem Turniermodus; die Option „Turniermodus automatisch
-aktivieren“ gilt auch hier. Editierbar bleiben im Blatt „Teilnehmer“ Mannschaft, Anwesend und Formation; die
+aktivieren“ gilt auch hier. Editierbar bleiben im Blatt „Teilnehmer“ Mannschaft, Anwesend, Formation, Wunschgegner und Gegner-Formation; die
 Rundenblätter sind vollständig gesperrt (`SheetSchutzInfo.vollGesperrt`). `AbstractTrainingSheetRunner.doRun()`
 entsperrt alle Training-Blätter im Scope vorab (Datengültigkeit und Zellschutz lösen kein Lazy-Entsperren aus);
 `TrainingGaesteUebernehmen` öffnet den Scope selbst (`BlattschutzManager.scopeFuer`). Ohne Turniermodus sind die
@@ -48,20 +48,74 @@ unbekannten Mannschaften mit Warnung übersprungen.
 
 Aufgebaut wie eine Meldeliste: Kopf je Spalte über Zeile 1–2 verbunden, Daten ab Zeile 3. Der Titel (Verein ·
 Datum) steht in der Kopfzeile der eigenen Seitenvorlage „PTM Training Teilnehmer“. Mannschaft | Vorname | Nachname | Anwesend | Formation |
-Spieler-Nr (ausgeblendet, `TrainingTeilnehmerZeile.spielerNr`, 0 = nicht aus der DB). Sortiert nach Mannschaft,
+Wunschgegner | Gegner-Formation | Spieler-Nr (ausgeblendet, `TrainingTeilnehmerZeile.spielerNr`, 0 = nicht aus der DB). Sortiert nach Mannschaft,
 Nachname, Vorname; Gäste („Gast“) am Ende. Doppelte Vor-/Nachnamen-Kombination rot (gleiche Regel wie die Meldeliste,
 `MeldeListeHelper.doppelteSpielerNamenFormel`), aber kein Abbruch – Identität ist die
-Spieler-Nr. Spalte G „Hinweis“ (Formel, gesperrt, ohne Kopf, Rahmen und Zeilenfarbe) nennt den Grund einer roten Formation: haben in einer Mannschaft
-mehr als 3 Anwesende dieselbe Formation, wird die Formationszelle rot (`COUNTIFS` über Mannschaft, Formation,
-Anwesend; `TrainingTeilnehmerBlatt.formationZuGrossBedingung`) und G zeigt „Formation n: x Anwesende, höchstens 3“.
-Die Gültigkeitsprüfung kann das nicht verhindern (eine Regel je Zelle, belegt durch die Auswahlliste); das
-Auslosen bricht weiterhin ab.
+Spieler-Nr. Spalte I „Hinweis“ (Formel, gesperrt, ohne Kopf, Rahmen und Zeilenfarbe) nennt
+Fehler und Informationen zur Zeile, siehe [Hinweise](#hinweise-im-blatt-teilnehmer). Die Gültigkeitsprüfung kann Fehler
+nicht verhindern (eine Regel je Zelle, belegt durch die Auswahlliste).
 
 **Eingaben:** Nur Mannschaft (Auswahl, siehe „Spieler umsetzen“), Anwesend (Auswahl „x“) und Formation (Auswahl
 1 … Teilnehmer ÷ 2, mindestens 1 – umgesetzte Spieler können jede Mannschaft vergrößern;
 `TrainingTeilnehmerBlatt.formationsNummern`) sind entsperrt und in der Editierfarbe – nur in den belegten Zeilen;
 geschützt wird im Turniermodus (siehe oben). Die Spielführer-Datei nutzt dieselben Auswahllisten (Nummern bis
 Spielerzahl der Mannschaft ÷ 2).
+
+## Hinweise im Blatt „Teilnehmer“
+
+Spalte I nennt je Zeile höchstens einen Hinweis, nur für Anwesende (`TrainingHinweise`). Text und Farbe liefern die
+Calc-Funktionen `PTM.TRAINING.HINWEIS` und `PTM.TRAINING.HINWEISART` (`TrainingHinweisFormel`; 0 keiner, 1 Info, 2 Fehler
+im Wunschgegner, 3 beim Spieler, 4 in der Formation). Reihenfolge:
+
+1. **Zu große Formation** (mehr als 3 Anwesende): Formation rot, Auslosen bricht ab. Wie in der Auslosung zählen „Gast“
+   und leere Mannschaft zusammen.
+2. **Spieler ohne Spieler-Nr** oder **dieselbe Spieler-Nr mehrfach anwesend:** Name rot, Auslosen bricht ab.
+3. **Ungültiger Wunschgegner:** beide Wunschzellen rot (Regeln siehe „Wunschgegner“).
+4. **Info, Wunschgegner schon gespielt:** gleiche Bedingung wie in der Auslosung. Die ausgeblendete Spalte J nennt je
+   Spieler die erfüllten Wünsche aus den Rundenblättern (`TrainingRunden.leseErfuellteWuensche`); geschrieben wird sie
+   mit dem Blatt und nach jedem Auslosen. Der Eintrag belegt den Gegner weiter, bis er gelöscht wird.
+5. **Info, der Wunschgegner fehlt noch:** niemand aus der Mannschaft bzw. weniger als zwei der Gegner-Formation
+   anwesend. Der Wunsch gilt und bleibt offen.
+6. **Info, feste Formation mit nur einem Anwesenden:** wird automatisch eingeteilt.
+
+**Weniger als 4 Anwesende** (Info) steht bei der ersten anwesenden Zeile ohne Fehler, nicht solange niemand da ist.
+
+Fehler stehen in roter fetter Schrift (`HinweisFehlerStyle`), Infos schwarz und ohne gefärbte Zellen.
+
+## Wunschgegner
+
+Zusätzlich zur normalen Auslosung kann sich eine **feste Formation** einen Gegner wünschen (Issue #47). Eingabe im
+Blatt „Teilnehmer“ und in der Spielführer-Datei: „Wunschgegner“ (Auswahl wie „Mannschaft“, also auch „Gast“ und die
+eigene Mannschaft) und „Gegner-Formation“ (Nummer; leer = irgendeine Formation dieser Mannschaft). Ein Eintrag je
+Formation genügt; es zählen nur Einträge von Anwesenden.
+
+- **Prüfung** (`TrainingWuensche`, dieselbe Klasse für Auslosung und Blatt; dort über die Calc-Funktion
+  `PTM.TRAINING.HINWEIS`, `TrainingHinweisFormel`): ohne Formation, Nummer ohne Mannschaft, eigene Formation,
+  nirgends eingetragene Gegner-Formation, verschiedene Wünsche in einer Formation, **vergebener Gegner**, **keine freie
+  Formation**, gewünschte Mannschaft nicht im Blatt (außer „Gast“), wünschende Formation mit nur einem Anwesenden,
+  eigene Mannschaft ohne andere Formation. Folge: rot, Grund in „Hinweis“, Name in der Bilanz, **kein Abbruch**. Bei verschiedenen
+  Wünschen gilt der oberste, nur die widersprechenden Zeilen werden rot. Ein abwesender Gegner ist kein Fehler, der Wunsch bleibt offen.
+- **Vergeben:** Eine bestimmte Gegner-Formation kann nur eine Formation wünschen; es gilt die oberste im Blatt – Formationen, die sich
+  gegenseitig wünschen, gehen vor, mit möglichst vielen Paaren (`MaximalePaarung`) –, solange ihr Eintrag steht – auch nach dem Spiel. Nicht vergeben ist sie, wenn der
+  Gegner selbst einen anderen Wunsch hat (sonst könnte man dessen Wunsch blockieren).
+- **Keine freie Formation** (`TrainingFreieFormationen`): Eine Mannschaft kann nur so oft gewünscht werden, wie sie mit
+  ihren Anwesenden Formationen stellt – feste ab zwei Anwesenden plus höchstmögliche Zahl automatischer (aufgerundet,
+  ein Einzelner kann mit einem Gast spielen), bei Wünschen an die eigene Mannschaft ohne die eigene Formation. Ist noch
+  niemand aus der Mannschaft da, bleibt der Wunsch offen.
+- **Spielführer-Datei:** nur Auswahllisten, keine Prüfung der Wünsche; korrigiert wird nach dem Einlesen im Blatt.
+- **Vorrang** (`TrainingWunschliste`, `TrainingPaarungOptimierer`): offene Wünsche gehen vor alle Kriterien der
+  Paarung – erst möglichst viele gegenseitige, dann möglichst viele insgesamt, bei Gleichstand der Zufall. Keine
+  Zustimmung des Gegners nötig. Ohne offene Wünsche ist die Auslosung unverändert.
+- **Spielfrei:** Die wünschende Formation und besonders ihr einziger möglicher Gegner haben nur spielfrei, wenn keine
+  andere Formation übrig ist.
+- **Einmal pro Trainingstag:** Kommt die Paarung bei offenem Wunsch zustande, vermerkt das Rundenblatt ausgeblendet den
+  Schlüssel des Ziels (Spalten O/P für Seite A/B). Spätere Runden lesen ihn über `TrainingVerlauf`; dieselbe Formation
+  = mindestens zwei gemeinsame Spieler, ein geändertes Ziel ist ein neuer Wunsch. Begegnungen vor dem Eintragen zählen
+  nicht. „Aktuelle Runde neu auslosen“ liest nur die früheren Runden, die Wünsche der Runde sind also wieder offen.
+- **Anzeige:** nur eine zweite Bilanzzeile unter der Runde (`TrainingRundeAuslosen.wunschBilanz`), keine Markierung in
+  der Spielzeile.
+- **Altdokumente:** Migrationsschritt `TrainingWunschgegnerSpaltenEinfuegen` (ab 5.50.20) fügt die Spalten ein.
+  Spielführer-Dateien ohne die Spalten bleiben lesbar und lassen die Wünsche im Blatt unverändert.
 
 ## Ablauf
 
@@ -209,7 +263,7 @@ Vorrat ab 1. Gäste haben keinen Bereich. Die Bahnspalte wird nach `datenErsteSp
 6. **Jede Runde neu aus den aktuell Anwesenden** (`TrainingsAuslosung.auslosen(rundeNr, anwesende, verlauf)`):
    Feste Formationen bleiben fest, automatische Formationen werden je Runde neu gebildet. Gibt es frühere Runden,
    gewinnt unter mehreren zufälligen Einteilungen (20, je Mannschaft 30 Aufteilungen der Freien) die beste nach
-   dieser Rangfolge: (a) Formationsregeln 1–5 (immer erfüllt), (b) wenige **Mitspieler-Wiederholungen**
+   dieser Rangfolge: (a) Formationsregeln 1–5 (immer erfüllt), danach offene Wunschgegner (siehe oben), (b) wenige **Mitspieler-Wiederholungen**
    (Spielerpaare, die schon zusammen spielten; gewollte feste Partner zählen nicht), (c) wenige
    **Gegner-Wiederholungen**, gezählt als wiederholte **Spielerpaare** – nicht als wiederholte Begegnungen: eine
    Begegnung mit vier bekannten Gegnerpaaren ist schlechter als zwei mit je einem –, (d) wenig Doublette gegen
@@ -228,4 +282,4 @@ Zufall über `RandomSource` (Seed im Test).
 ## Bewusst später
 
 Online-Zugang der Spielführer (PTM-Online, Freigabe, API-Abruf),
-VIP-Spiele, Gegner selbst wählen, Schalter „frei gemischt“.
+VIP-Spiele, Schalter „frei gemischt“.
