@@ -2,13 +2,11 @@
  * Erstellung 15.02.2020 / Michael Massee
  */
 package de.petanqueturniermanager.algorithmen.schweizer;
-import de.petanqueturniermanager.algorithmen.liga.Direktvergleich;
-import de.petanqueturniermanager.algorithmen.common.IsEvenOrOdd;
-import de.petanqueturniermanager.algorithmen.common.WiederholungsarmePaarung;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.IntSummaryStatistics;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,6 +17,8 @@ import java.util.stream.Stream;
 
 import com.google.common.annotations.VisibleForTesting;
 
+import de.petanqueturniermanager.algorithmen.common.IsEvenOrOdd;
+import de.petanqueturniermanager.algorithmen.common.MinimalkostenPaarung;
 import de.petanqueturniermanager.helper.random.RandomSource;
 import de.petanqueturniermanager.model.Team;
 import de.petanqueturniermanager.model.TeamPaarung;
@@ -237,6 +237,8 @@ public class SchweizerSystem {
 	 *   <li>Ist eine Gruppe ungerade, wird ein Team in die nächsttiefere Gruppe heruntergelost
 	 *       („gefloatet", Carry-Over) – bevorzugt eines, das bisher nicht heruntergelost wurde
 	 *       (siehe {@link #baueSiegeGruppen}).</li>
+	 *   <li>Gepaart wird von oben nach unten mit möglichst wenigen Gegnerwiederholungen und danach möglichst
+	 *       wenigen Paarungen über Sieggruppen hinweg (siehe {@link #paareGruppen}).</li>
 	 * </ol>
 	 * <p>
 	 * Gibt es keine Ergebnis-Information ({@code ergebnisse} leer), landen alle Teams in einer
@@ -245,7 +247,8 @@ public class SchweizerSystem {
 	 * @param teams       die Teams in aktueller Ranglisten-Reihenfolge (Siege absteigend,
 	 *                    Tie-Breaks via {@code sortiereNachAuswertungskriterien()})
 	 * @param ergebnisse  bisherige Spielergebnisse (Siegzahl für die Gruppen, Herunterlos-Historie für die
-	 *                    Floater-Wahl); leer = globale Paarung ohne Gruppenbildung
+	 *                    Floater-Wahl, Runden des Hochspielens für dessen Gegner); leer = globale Paarung ohne
+	 *                    Gruppenbildung
 	 * @param neueRundeNr Nummer der auszulosenden Runde
 	 * @return eine Liste der Paarungen für die nächste Runde (Freilos am Ende)
 	 */
@@ -272,10 +275,13 @@ public class SchweizerSystem {
 				.collect(Collectors.toMap(SchweizerTeamErgebnis::teamNr, SchweizerTeamErgebnis::siege));
 		Map<Integer, List<Integer>> herunterlosProTeam = ergebnisse.stream()
 				.collect(Collectors.toMap(SchweizerTeamErgebnis::teamNr, SchweizerTeamErgebnis::heruntergelostInRunden));
+		Map<Integer, List<Integer>> hochgespieltProTeam = ergebnisse.stream()
+				.collect(Collectors.toMap(SchweizerTeamErgebnis::teamNr, SchweizerTeamErgebnis::hochgespieltInRunden));
 
 		List<Team> aktivTeams = teams.stream().filter(t -> !t.isHatGegner()).toList();
 		List<List<Team>> gruppen = baueSiegeGruppen(aktivTeams, siegeProTeam, herunterlosProTeam, neueRundeNr);
-		paareGruppen(gruppen, teamPaarungList);
+		paareGruppen(new Reihenfolge(gruppen.stream().flatMap(List::stream).toList(), siegeProTeam,
+				hochgespieltProTeam, neueRundeNr), teamPaarungList);
 
 		return teamPaarungList.stream().sorted((tp1, tp2) -> {
 			// Freilos an letzter Stelle
@@ -374,19 +380,93 @@ public class SchweizerSystem {
 
 	/**
 	 * Paart die Teams von oben nach unten: Jedes Team bekommt den ersten Gegner in Ranglistenreihenfolge – zuerst aus
-	 * der eigenen Sieggruppe, sonst aus den tieferen (Float) –, mit dem die kleinstmögliche Zahl an
-	 * Gegnerwiederholungen erreichbar bleibt (Kapitel 4 in {@code 03_Schweizer.md}, {@link WiederholungsarmePaarung}).
+	 * der eigenen Sieggruppe, sonst aus den tieferen (Float) –, mit dem das Optimum der ganzen Runde erreichbar bleibt
+	 * ({@link MinimalkostenPaarung}, Kapitel 4 in {@code 03_Schweizer.md}). Das Optimum hat zwei Stufen:
+	 * <ol>
+	 *   <li>möglichst wenige Gegnerwiederholungen,</li>
+	 *   <li>danach möglichst geringer Abstand der Sieggruppen: Summe der quadrierten Siegdifferenzen. So kreuzt nur
+	 *       das Team die Gruppengrenze, das eine ungerade Gruppe verlassen muss, und keine Paarung überspringt eine
+	 *       Gruppe, wenn es anders geht.</li>
+	 * </ol>
+	 * Wer gegen ein Team mit mehr Siegen spielt (hochspielt), wird nach Möglichkeit nicht gleich wieder dafür gewählt
+	 * – dieselbe Rangfolge wie beim Herunterlosen ({@link #waehleFloater}). Das ist nur eine Vorliebe und verschlechtert
+	 * keine der beiden Stufen.
 	 *
-	 * @param gruppen         Sieggruppen in Ranglistenreihenfolge (jede gerade Größe)
+	 * @param reihenfolge     Teams der Sieggruppen in Ranglistenreihenfolge (jede Gruppe gerade Größe)
 	 * @param teamPaarungList Ergebnisliste (wird befüllt)
 	 */
-	private void paareGruppen(List<List<Team>> gruppen, List<TeamPaarung> teamPaarungList) {
-		List<Team> reihenfolge = gruppen.stream().flatMap(List::stream).toList();
-		WiederholungsarmePaarung.paare(reihenfolge.size(),
-				(a, b) -> reihenfolge.get(a).hatAlsGegner(reihenfolge.get(b)),
-				WiederholungsarmePaarung.GegnerWahl.NAECHSTER_IN_RANGLISTE)
-				.forEach(paar -> teamPaarungList.add(new TeamPaarung(reihenfolge.get(paar.a()), reihenfolge.get(paar.b()))
+	private static void paareGruppen(Reihenfolge reihenfolge, List<TeamPaarung> teamPaarungList) {
+		List<Team> teams = reihenfolge.teams();
+		MinimalkostenPaarung.paareInReihenfolge(teams.size(), reihenfolge::kosten, reihenfolge::kandidaten)
+				.forEach(paar -> teamPaarungList.add(new TeamPaarung(teams.get(paar.a()), teams.get(paar.b()))
 						.addGegner().setHatGegner()));
+	}
+
+	/**
+	 * Die zu paarenden Teams in Ranglistenreihenfolge mit dem, was die Kosten und die Wahl des Gegners brauchen:
+	 * Siegzahl je Team (fehlend = 0) und die Runden, in denen ein Team hochgespielt hat.
+	 */
+	private static final class Reihenfolge {
+
+		private final List<Team> teams;
+		private final Map<Integer, Integer> siegeProTeam;
+		private final Map<Integer, List<Integer>> hochgespieltProTeam;
+		private final int neueRundeNr;
+		/** Kosten einer Gegnerwiederholung: mehr als die Siegdifferenzen aller Paarungen zusammen. */
+		private final long wiederholung;
+
+		Reihenfolge(List<Team> teams, Map<Integer, Integer> siegeProTeam,
+				Map<Integer, List<Integer>> hochgespieltProTeam, int neueRundeNr) {
+			this.teams = teams;
+			this.siegeProTeam = siegeProTeam;
+			this.hochgespieltProTeam = hochgespieltProTeam;
+			this.neueRundeNr = neueRundeNr;
+			IntSummaryStatistics siege = teams.stream().mapToInt(this::siege).summaryStatistics();
+			long spanne = teams.isEmpty() ? 0 : (long) siege.getMax() - siege.getMin();
+			wiederholung = spanne * spanne * (teams.size() / 2) + 1;
+		}
+
+		List<Team> teams() {
+			return teams;
+		}
+
+		long kosten(int a, int b) {
+			Team teamA = teams.get(a);
+			Team teamB = teams.get(b);
+			long abstand = Math.abs(siege(teamA) - siege(teamB));
+			boolean gespielt = teamA.hatAlsGegner(teamB) || teamB.hatAlsGegner(teamA);
+			return (gespielt ? wiederholung : 0) + abstand * abstand;
+		}
+
+		/**
+		 * Mögliche Gegner von {@code index}: die tiefer platzierten Teams in Ranglistenreihenfolge. Teams mit weniger
+		 * Siegen stehen nach Siegdifferenz geordnet, bei gleicher Differenz zuerst die, die zuletzt nicht hochgespielt
+		 * haben.
+		 */
+		int[] kandidaten(int index) {
+			int eigeneSiege = siege(teams.get(index));
+			Function<Integer, List<Integer>> hochgespielt = kandidat -> hochgespieltProTeam
+					.getOrDefault(teams.get(kandidat).getNr(), List.of());
+			Comparator<Integer> vorrang = Comparator
+					.comparingInt((Integer kandidat) -> Math.max(0, eigeneSiege - siege(teams.get(kandidat))))
+					.thenComparing(kandidat -> istHochspieler(kandidat, eigeneSiege)
+							&& hochgespielt.apply(kandidat).contains(neueRundeNr - 1))
+					.thenComparing(kandidat -> istHochspieler(kandidat, eigeneSiege)
+							&& hochgespielt.apply(kandidat).contains(neueRundeNr - 2))
+					.thenComparingInt(
+							kandidat -> istHochspieler(kandidat, eigeneSiege) ? hochgespielt.apply(kandidat).size() : 0)
+					.thenComparingInt(kandidat -> kandidat);
+			return IntStream.range(index + 1, teams.size()).boxed().sorted(vorrang).mapToInt(Integer::intValue)
+					.toArray();
+		}
+
+		private boolean istHochspieler(int kandidat, int eigeneSiege) {
+			return siege(teams.get(kandidat)) < eigeneSiege;
+		}
+
+		private int siege(Team team) {
+			return siegeProTeam.getOrDefault(team.getNr(), 0);
+		}
 	}
 
 	/**

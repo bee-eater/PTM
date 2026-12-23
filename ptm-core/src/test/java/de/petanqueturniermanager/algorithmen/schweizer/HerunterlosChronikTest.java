@@ -68,6 +68,30 @@ class HerunterlosChronikTest {
 	}
 
 	@Test
+	void gegnerMitWenigerSiegenHatHochgespielt() {
+		var chronik = new HerunterlosChronik();
+
+		chronik.vermerkeRunde(2, List.of(new Begegnung(1, 2), new Begegnung(4, 3), new Begegnung(5, 6)), List.of(),
+				Map.of(1, 1, 3, 1, 5, 1, 6, 1));
+		chronik.vermerkeRunde(3, List.of(new Begegnung(2, 5)), List.of(), Map.of(2, 0, 5, 2));
+
+		assertThat(chronik.hochgespieltRundenFuer(2)).containsExactly(2, 3);
+		assertThat(chronik.hochgespieltRundenFuer(4)).containsExactly(2);
+		assertThat(chronik.hochgespieltRundenFuer(1)).isEmpty();
+		assertThat(chronik.hochgespieltRundenFuer(5)).isEmpty();
+		assertThat(chronik.hochgespieltRundenFuer(6)).isEmpty();
+	}
+
+	@Test
+	void freilosIstKeinHochspielen() {
+		var chronik = new HerunterlosChronik();
+
+		chronik.vermerkeRunde(1, List.of(new Begegnung(1, 2)), List.of(3), Map.of());
+
+		assertThat(chronik.hochgespieltRundenFuer(3)).isEmpty();
+	}
+
+	@Test
 	void rundeZaehltProTeamHoechstensEinmal() {
 		var chronik = new HerunterlosChronik();
 

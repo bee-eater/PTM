@@ -18,14 +18,27 @@ import java.util.List;
  *                               {@link FreilosBuchholz})
  * @param freilosInRunden        aufsteigende Rundennummern aller ausgelosten, gewerteten Runden mit Freilos – auch
  *                               solche ohne eingetragenes Ergebnis (für die Freilos-Spalte der Rangliste)
+ * @param hochgespieltInRunden   Runden, in denen das Team gegen einen Gegner mit mehr Siegen gepaart war (siehe
+ *                               {@link HerunterlosChronik}); die Auslosung lost es möglichst nicht gleich wieder hoch
  */
 public record SchweizerTeamErgebnis(int teamNr, int siege, int punktedifferenz, int erzieltePunkte,
 		List<Integer> gegnerNrn, List<Integer> heruntergelostInRunden, int anzFreilose,
-		List<Integer> freilosInRunden) {
+		List<Integer> freilosInRunden, List<Integer> hochgespieltInRunden) {
 
 	public SchweizerTeamErgebnis {
 		heruntergelostInRunden = List.copyOf(heruntergelostInRunden);
 		freilosInRunden = List.copyOf(freilosInRunden);
+		hochgespieltInRunden = List.copyOf(hochgespieltInRunden);
+	}
+
+	/**
+	 * Teamergebnis ohne bekannte Runden des Hochspielens.
+	 */
+	public SchweizerTeamErgebnis(int teamNr, int siege, int punktedifferenz, int erzieltePunkte,
+			List<Integer> gegnerNrn, List<Integer> heruntergelostInRunden, int anzFreilose,
+			List<Integer> freilosInRunden) {
+		this(teamNr, siege, punktedifferenz, erzieltePunkte, gegnerNrn, heruntergelostInRunden, anzFreilose,
+				freilosInRunden, List.of());
 	}
 
 	/**

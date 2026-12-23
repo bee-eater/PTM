@@ -63,25 +63,37 @@ nächsten Runde eindeutig sind. Gleiche Regel in PTM-Online (`sortSwiss`);
 gemeinsame Testfälle: `src/test/resources/de/petanqueturniermanager/schweizer/schweizer-wertung-faelle.json`.
 
 ---
-# 4. Paarungsalgorithmus (Schweizer‑Backtracking)
+# 4. Paarungsalgorithmus
 
-### 1. Teams nach Stärkekriterien sortieren.
-### 2. Score‑Gruppe bilden.
-### 3. Innerhalb der Gruppe paaren:
+### 1. Teams nach Stärkekriterien sortieren (Rangliste).
+### 2. Sieggruppen bilden, ungerade Gruppen durch Herunterlosen ausgleichen (5.2).
+### 3. Von oben nach unten paaren:
 ```
 Team 1 vs Team 2
 Team 3 vs Team 4
 Team 5 vs Team 6
 ...
 ```
+Jedes Team bekommt den ersten Gegner in Ranglistenreihenfolge, mit dem das Optimum der ganzen Runde erreichbar bleibt.
+Das Optimum hat zwei Stufen:
 
-### 4. Konfliktlösung (Backtracking)
-Wenn Team 1 bereits gegen Team 2 gespielt hat:
-- Tausch Partner 2 ↔ 3
-- Falls nicht möglich → Tausch 2 ↔ 4
-- Falls nicht möglich → Team in nächste Gruppe „floaten“
+1. **möglichst wenige Gegnerwiederholungen**, und erst danach
+2. **möglichst geringer Abstand der Sieggruppen**: die Summe der quadrierten Siegdifferenzen aller Paarungen. Nur wer
+   eine ungerade Gruppe verlassen muss, spielt über die Gruppengrenze, und keine Paarung überspringt eine Gruppe, wenn es
+   anders geht.
 
-Diese Logik wird häufig in Turniersoftware eingesetzt.
+Ob ein Gegner das Optimum erreichbar lässt, prüft ein Matching mit Gewichten (Blüten-Algorithmus nach Galil) über die
+noch freien Teams exakt (`MinimalkostenPaarung`). Es gibt keine Suchgrenze und keinen Tausch-Versuch: Auch wenn mehrere
+Paarungen umgestellt werden müssen, wird die beste Lösung gefunden.
+
+Beispiel: Vier Teams mit 2 Siegen, 1–2 und 2–4 haben schon gespielt. Team 1 nimmt nicht den nächsten freien Gegner 3,
+denn dann müssten 2 und 4 nach unten ausweichen; es spielt 1–4 und 2–3, beide Paarungen bleiben in der Gruppe.
+
+### 4. Wer hochspielt, wird geschont
+Spielt ein Team gegen einen Gegner mit mehr Siegen (es „spielt hoch“, meist gegen den Floater), wählt die Paarung unter
+gleich guten Gegnern zuerst eines, das nicht in der letzten Runde hochgespielt hat, dann nicht in der vorletzten, dann
+das am seltensten hochgespielte, zuletzt das bestplatzierte. Das ist nur eine Vorliebe: Sie verschlechtert keine der
+beiden Stufen. Ein Freilos zählt dabei nicht als Hochspielen.
 
 ---
 # 5. Sonderfälle
@@ -168,8 +180,8 @@ Welches Team, entscheidet diese Reihenfolge:
 Ein Team, das in dieser Runde schon aus einer höheren Gruppe heruntergelost wurde, wird nicht gleich weiter
 heruntergelost (außer es ist allein in seiner Gruppe).
 
-Ein Team gilt in Runde r als heruntergelost, wenn sein Gegner vor Runde r weniger Siege hatte. Die Historie wird
-aus den Spielrunden abgeleitet.
+Ein Team gilt in Runde r als heruntergelost, wenn sein Gegner vor Runde r weniger Siege hatte; der Gegner hat dann
+hochgespielt (Kapitel 4, Punkt 4). Die Historie wird aus den Spielrunden abgeleitet.
 
 **Freilos zählt als Herunterlosung** (Issue #38, feste Regel ohne Einstellung): Ein Freilos ist wie ein Downfloat
 eine Runde ohne gleich starken Gegner. Diese Sonderrolle soll reihum gehen, deshalb wird das Freilos-Team in der
@@ -185,7 +197,7 @@ nie. Die Vermeidung von Gegnerwiederholungen (Kapitel 4) hat Vorrang – erzwing
 ein geschütztes Team die Gruppe verlassen.
 
 ## 5.3 Keine rematch‑freie Paarung möglich
-→ Backtracking + ggf. Gegnerwiederholung minimal zulassen.
+→ So wenige Gegnerwiederholungen wie möglich (Kapitel 4); die Auslosung blockiert nie.
 
 ## 5.4 Setzen in Runde 1
 Teams mit gleicher Setzposition (> 0) werden in Runde 1 nicht gegeneinander gelost, solange das vermeidbar ist.
@@ -308,7 +320,7 @@ Runde 1 → zufällige Paarung
         ↓
 Runde 2 → Paarung nach Siegen
         ↓
-Runde 3 → Paarung nach Score-Gruppen + Backtracking
+Runde 3 → Paarung nach Score-Gruppen, Wiederholungen minimal
         ↓
 Runde 4 → BHZ/FBHZ Sortierung
         ↓
@@ -326,7 +338,7 @@ Finale Tabelle
 
 ## 8.2 Häufige Fehler
 - zu wenige Runden → schlechte Rangliste
-- fehlende Backtracking‑Logik → Rematches
+- keine exakte Paarung → vermeidbare Rematches
 - BHZ falsch berechnet
 
 ## 8.3 Notfallregeln
