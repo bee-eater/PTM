@@ -8,9 +8,14 @@ import static com.google.common.base.Preconditions.checkNotNull;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Random;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import de.petanqueturniermanager.helper.random.RandomSource;
 import de.petanqueturniermanager.supermelee.SuperMeleeTeamRechner;
@@ -33,7 +38,8 @@ import de.petanqueturniermanager.supermelee.konfiguration.SuperMeleeMode;
  * <b>Setzpositionen (SP):</b> Spieler mit identischer, von 0 verschiedener SP dürfen nicht im
  * selben Team landen (typischer Einsatz: alle Spieler eines Vereins bekommen dieselbe SP). Das neu
  * gebildete Team erhält als eigene SP die <b>niedrigste</b> von 0 verschiedene SP seiner Mitglieder,
- * sodass die bereits vorhandene SP-Logik der Zielsysteme unverändert weiterwirkt.
+ * sodass die bereits vorhandene SP-Logik der Zielsysteme unverändert weiterwirkt. Gibt es eine Verteilung ohne
+ * doppelte SP in einem Team, wird immer eine solche gebildet.
  * <p>
  * Die Klasse ist bewusst frei von UNO-Abhängigkeiten und damit direkt unit-testbar. Zufall läuft
  * ausschließlich über {@link RandomSource} (im Test per Seed reproduzierbar).
@@ -50,9 +56,9 @@ public final class MeleeAnmeldungTeamBildner {
 	private static final int MIN_SPIELER_OHNE_FREILOS = 4;
 
 	/**
-	 * Maximale Anzahl Misch-Versuche, um die SP-Bedingung zu erfüllen, bevor sie fallen gelassen
-	 * wird. Ohne diese Obergrenze könnte eine fachlich unerfüllbare Konstellation (z.B. alle
-	 * Spieler mit derselben SP) zu einer Endlosschleife führen.
+	 * Maximale Anzahl Misch-Versuche, um die SP-Bedingung zu erfüllen. Danach werden die Teams gezielt
+	 * aufgebaut ({@link #verteileGezielt(List, List)}), weil bloßes Mischen bei vielen Spielern mit derselben
+	 * SP (z.B. ein großer Verein) kaum noch eine gültige Verteilung trifft.
 	 */
 	private static final int MAX_MISCH_VERSUCHE = 200;
 
@@ -155,21 +161,82 @@ public final class MeleeAnmeldungTeamBildner {
 
 	/**
 	 * Verteilt die Spieler zufällig auf die vorgegebenen Team-Größen und beachtet dabei die
-	 * SP-Bedingung. Überzählige Spieler (mehr Spieler als die Summe der Team-Größen) bleiben
-	 * unverteilt. Ist die SP-Bedingung nach {@value #MAX_MISCH_VERSUCHE} Versuchen nicht erfüllbar,
-	 * wird die letzte Verteilung verwendet – die Auslosung scheitert bewusst nie hart.
+	 * SP-Bedingung. Zuerst wird gemischt und in Teams geschnitten; trifft das nach
+	 * {@value #MAX_MISCH_VERSUCHE} Versuchen keine gültige Verteilung, werden die Teams gezielt
+	 * aufgebaut. Die Auslosung scheitert bewusst nie hart.
 	 */
 	private static List<MeleeTeam> verteile(List<MeleeSpieler> spieler, List<Integer> teamGroessen) {
-		List<MeleeTeam> letzteVerteilung = null;
 		for (int versuch = 0; versuch < MAX_MISCH_VERSUCHE; versuch++) {
 			List<MeleeSpieler> gemischt = new ArrayList<>(spieler);
 			Collections.shuffle(gemischt, RandomSource.asJavaRandom());
-			letzteVerteilung = schneideInTeams(gemischt, teamGroessen);
-			if (alleTeamsErfuellenSetzPositionen(letzteVerteilung)) {
-				return letzteVerteilung;
+			List<MeleeTeam> verteilung = schneideInTeams(gemischt, teamGroessen);
+			if (alleTeamsErfuellenSetzPositionen(verteilung)) {
+				return verteilung;
 			}
 		}
-		return letzteVerteilung;
+		return verteileGezielt(spieler, teamGroessen);
+	}
+
+	/**
+	 * Baut die Teams direkt auf: Die Gruppen gleicher SP kommen, die größte zuerst, Spieler für
+	 * Spieler in das Team mit den meisten freien Plätzen, in dem noch niemand ihrer SP steht
+	 * (Gleichstand entscheidet der Zufall). Damit entsteht immer eine gültige Verteilung, wenn es
+	 * eine gibt. Gibt es keine, landen gleiche SP nur dort zusammen, wo es nicht anders geht. Die
+	 * Spieler ohne SP füllen danach die freien Plätze.
+	 */
+	private static List<MeleeTeam> verteileGezielt(List<MeleeSpieler> spieler, List<Integer> teamGroessen) {
+		Random zufall = RandomSource.asJavaRandom();
+		List<MeleeSpieler> gemischt = new ArrayList<>(spieler);
+		Collections.shuffle(gemischt, zufall);
+		List<List<MeleeSpieler>> teams = new ArrayList<>(teamGroessen.size());
+		teamGroessen.forEach(groesse -> teams.add(new ArrayList<>(groesse)));
+		for (List<MeleeSpieler> gruppe : gesetzteJeSetzPosition(gemischt)) {
+			for (MeleeSpieler gesetzter : gruppe) {
+				teams.get(waehleTeam(teams, teamGroessen, gesetzter.setzPosition(), zufall)).add(gesetzter);
+			}
+		}
+		int team = 0;
+		for (MeleeSpieler ungesetzter : gemischt.stream().filter(s -> s.setzPosition() == 0).toList()) {
+			while (teams.get(team).size() == teamGroessen.get(team)) {
+				team++;
+			}
+			teams.get(team).add(ungesetzter);
+		}
+		return teams.stream().map(mitglieder -> new MeleeTeam(mitglieder, teamSetzPosition(mitglieder))).toList();
+	}
+
+	/** Die Spieler mit SP, gruppiert nach SP, die größte Gruppe zuerst. */
+	private static List<List<MeleeSpieler>> gesetzteJeSetzPosition(List<MeleeSpieler> spieler) {
+		List<List<MeleeSpieler>> gruppen = new ArrayList<>(spieler.stream()
+				.filter(s -> s.setzPosition() > 0)
+				.collect(Collectors.groupingBy(MeleeSpieler::setzPosition, LinkedHashMap::new, Collectors.toList()))
+				.values());
+		gruppen.sort(Comparator.<List<MeleeSpieler>>comparingInt(List::size).reversed());
+		return gruppen;
+	}
+
+	/**
+	 * Das Team mit freiem Platz und den wenigsten Spielern der SP {@code setzPosition}, unter diesen
+	 * das mit den meisten freien Plätzen; Gleichstand entscheidet der Zufall.
+	 *
+	 * @return Index des Teams in {@code teams}
+	 */
+	private static int waehleTeam(List<List<MeleeSpieler>> teams, List<Integer> teamGroessen, int setzPosition,
+			Random zufall) {
+		List<Integer> reihenfolge = new ArrayList<>(IntStream.range(0, teams.size()).boxed().toList());
+		Collections.shuffle(reihenfolge, zufall);
+		Comparator<Integer> vorrang = Comparator
+				.<Integer>comparingLong(idx -> anzahlMitSetzPosition(teams.get(idx), setzPosition))
+				.thenComparing(Comparator.<Integer>comparingInt(idx -> teamGroessen.get(idx) - teams.get(idx).size())
+						.reversed());
+		return reihenfolge.stream()
+				.filter(idx -> teams.get(idx).size() < teamGroessen.get(idx))
+				.min(vorrang)
+				.orElseThrow();
+	}
+
+	private static long anzahlMitSetzPosition(List<MeleeSpieler> team, int setzPosition) {
+		return team.stream().filter(s -> s.setzPosition() == setzPosition).count();
 	}
 
 	private static List<MeleeTeam> schneideInTeams(List<MeleeSpieler> gemischt, List<Integer> teamGroessen) {

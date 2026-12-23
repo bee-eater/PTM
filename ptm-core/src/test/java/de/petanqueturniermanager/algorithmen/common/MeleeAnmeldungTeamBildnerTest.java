@@ -4,7 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Random;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -283,7 +286,118 @@ public class MeleeAnmeldungTeamBildnerTest {
 		assertThat(teams).allMatch(team -> team.setzPosition() == 7);
 	}
 
+	/**
+	 * Regression: Bei einem großen Verein traf bloßes Mischen kaum eine gültige Verteilung (16 von 32 Spielern
+	 * mit derselben SP in Doubletten: rund 2 % Erfolg in 200 Versuchen), und es blieb stillschweigend die letzte,
+	 * ungültige Verteilung stehen.
+	 */
+	@Test
+	public void testHalbesFeldMitGleicherSetzPosition_jedesTeamGenauEinGesetzter() {
+		for (long seed = 1; seed <= 20; seed++) {
+			RandomSource.setSeed(seed);
+			List<MeleeTeam> teams = MeleeAnmeldungTeamBildner.bildeTeams(spielerMitSetzPositionen(16, 16), 2);
+
+			assertThat(teams).as("Seed %d", seed).hasSize(16)
+					.allSatisfy(team -> assertThat(anzahlMitSetzPosition(team, 1)).isEqualTo(1));
+		}
+	}
+
+	@Test
+	public void testMehrereVereine_landenNieZusammen() {
+		// 30 Spieler in Triplettes: zwei Vereine mit 9, einer mit 6, 6 ohne Verein.
+		for (long seed = 1; seed <= 20; seed++) {
+			RandomSource.setSeed(seed);
+			List<MeleeTeam> teams = MeleeAnmeldungTeamBildner.bildeTeams(spielerMitSetzPositionen(9, 9, 6, 6), 3);
+
+			assertThat(teams).as("Seed %d", seed).hasSize(10).allSatisfy(
+					team -> assertThat(doppelteSetzPositionen(team)).isZero());
+			assertThat(alleNummern(teams)).hasSize(30).doesNotHaveDuplicates();
+		}
+	}
+
+	@Test
+	public void testOhneFreilos_grosserVereinInGemischtenTeams_landetNieZusammen() {
+		// 26 Spieler Doublette ohne Freilos → 10 Doubletten + 2 Triplettes; Vereine mit 12, 8 und 6 Spielern.
+		for (long seed = 1; seed <= 20; seed++) {
+			RandomSource.setSeed(seed);
+			List<MeleeTeam> teams = MeleeAnmeldungTeamBildner
+					.bildeTeamsOhneFreilos(spielerMitSetzPositionen(12, 8, 6), SuperMeleeMode.Doublette);
+
+			assertThat(teams).as("Seed %d", seed).hasSize(12).allSatisfy(
+					team -> assertThat(doppelteSetzPositionen(team)).isZero());
+			assertThat(teams).extracting(team -> team.spieler().size()).isSorted();
+			assertThat(alleNummern(teams)).hasSize(26).doesNotHaveDuplicates();
+		}
+	}
+
+	/**
+	 * Zufällige Felder, für die es nachweislich eine gültige Verteilung gibt (erst ausgelost, dann je Team
+	 * verschiedene SP vergeben): Die Team-Bildung muss jedes Mal eine gültige finden.
+	 */
+	@Test
+	public void testErfuellbareSetzPositionen_werdenImmerErfuellt() {
+		Random zufall = new Random(4711L);
+		for (int fall = 0; fall < 300; fall++) {
+			int teamGroesse = 2 + zufall.nextInt(2);
+			int anzTeams = 2 + zufall.nextInt(12);
+			int anzSetzPositionen = 1 + zufall.nextInt(4);
+			List<MeleeSpieler> spieler = new ArrayList<>();
+			for (int team = 0; team < anzTeams; team++) {
+				List<Integer> setzPositionen = new ArrayList<>(List.of(1, 2, 3, 4));
+				Collections.shuffle(setzPositionen, zufall);
+				for (int platz = 0; platz < teamGroesse; platz++) {
+					int setzPosition = platz < anzSetzPositionen && zufall.nextBoolean() ? setzPositionen.get(platz) : 0;
+					int nr = spieler.size() + 1;
+					spieler.add(new MeleeSpieler(nr, nr, "Vorname" + nr, "Nachname" + nr, setzPosition));
+				}
+			}
+			Collections.shuffle(spieler, zufall);
+
+			List<MeleeTeam> teams = MeleeAnmeldungTeamBildner.bildeTeams(spieler, teamGroesse);
+
+			int finalerFall = fall;
+			assertThat(teams).as("Fall %d", finalerFall).hasSize(anzTeams).allSatisfy(
+					team -> assertThat(doppelteSetzPositionen(team)).as("Fall %d", finalerFall).isZero());
+		}
+	}
+
+	/** 7 Spieler mit derselben SP auf 6 Doubletten: Genau ein Team bekommt zwei davon, nicht mehr. */
+	@Test
+	public void testUnerfuellbareSetzPositionen_soWenigeDoppelungenWieMoeglich() {
+		List<MeleeTeam> teams = MeleeAnmeldungTeamBildner.bildeTeams(spielerMitSetzPositionen(7, 5), 2);
+
+		assertThat(teams).hasSize(6);
+		assertThat(teams.stream().mapToInt(MeleeAnmeldungTeamBildnerTest::doppelteSetzPositionen).sum())
+				.isEqualTo(1);
+	}
+
 	// ---------------------------------------------------------------
+
+	/**
+	 * @param gruppen Größe je Gruppe; Gruppe i bekommt die SP i + 1, die letzte Gruppe hat keine SP
+	 */
+	private static List<MeleeSpieler> spielerMitSetzPositionen(int... gruppen) {
+		List<MeleeSpieler> spieler = new ArrayList<>();
+		for (int gruppe = 0; gruppe < gruppen.length; gruppe++) {
+			int setzPosition = gruppe == gruppen.length - 1 ? 0 : gruppe + 1;
+			for (int i = 0; i < gruppen[gruppe]; i++) {
+				int nr = spieler.size() + 1;
+				spieler.add(new MeleeSpieler(nr, nr, "Vorname" + nr, "Nachname" + nr, setzPosition));
+			}
+		}
+		return spieler;
+	}
+
+	private static long anzahlMitSetzPosition(MeleeTeam team, int setzPosition) {
+		return team.spieler().stream().filter(s -> s.setzPosition() == setzPosition).count();
+	}
+
+	/** Wie viele Spieler mehr im Team stehen, als es verschiedene SP &gt; 0 hat. */
+	private static int doppelteSetzPositionen(MeleeTeam team) {
+		List<Integer> gesetzte = team.spieler().stream().map(MeleeSpieler::setzPosition).filter(sp -> sp > 0)
+				.toList();
+		return gesetzte.size() - new HashSet<>(gesetzte).size();
+	}
 
 	private static List<Integer> alleNummern(List<MeleeTeam> teams) {
 		return teams.stream().flatMap(t -> t.spieler().stream()).map(MeleeSpieler::nr).toList();
